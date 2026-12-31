@@ -1,22 +1,35 @@
 // Koob: pure arithmetic, timer, and progression. No DOM, clock, or rendering.
 import {
   CONFIG,
+  SPECIALS,
   timeBonusSeconds,
-  valueCapAt,
+  stageFromCorrect,
+  stageRules,
   unlockedFaces,
   streakMultiplier,
   difficultyAt,
   lockLongChance,
-  bonusAttemptChance
+  bonusAttemptChance,
+  valueCapAt,
+  ringsFor,
+  boardSizeForRings,
+  centerOf,
+  clampValue,
+  pairScore
 } from './config.js';
 
 export {
   CONFIG,
+  SPECIALS,
   timeBonusSeconds,
-  valueCapAt,
+  stageFromCorrect,
+  stageRules,
   unlockedFaces,
   streakMultiplier,
-  difficultyAt
+  difficultyAt,
+  valueCapAt,
+  ringsFor,
+  centerOf
 };
 
 export const OPERATIONS = [
@@ -25,9 +38,8 @@ export const OPERATIONS = [
   { id: 'multiply', sign: '×', title: 'Multiplication', color: '#d07a22' },
   { id: 'divide', sign: '÷', title: 'Division', color: '#7a4fb0' }
 ];
-export const CENTER = 12;
 
-const int = (rng, lo, hi) => lo + Math.floor(rng() * (hi - lo + 1));
+const int = (rng, lo, hi) => lo + Math.floor(rng() * (Math.max(lo, hi) - lo + 1));
 const pick = (rng, list) => list[int(rng, 0, list.length - 1)];
 
 export function answer(op, a, b) {
@@ -40,34 +52,59 @@ export function answer(op, a, b) {
   }
 }
 
-export function pairsFor(op, target, cap) {
+export function pairsFor(face) {
   const result = [];
-  for (let a = 1; a <= cap; a++) for (let b = 1; b <= cap; b++) {
-    if (answer(op, a, b) === target) result.push([a, b]);
+  const rules = face.rules;
+  if (face.op === 'add' || face.op === 'subtract') {
+    for (let a = 1; a <= rules.tileMax; a++) for (let b = 1; b <= rules.tileMax; b++) {
+      if (answer(face.op, a, b) === face.target) result.push([a, b]);
+    }
+    return result;
+  }
+  if (face.op === 'multiply') {
+    for (let a = 2; a <= rules.factorMax; a++) for (let b = 2; b <= rules.factorMax; b++) {
+      if (a * b === face.target && a * b <= rules.productMax) result.push([a, b]);
+    }
+    return result;
+  }
+  for (let factor = 2; factor <= rules.factorMax; factor++) {
+    for (let quotient = 2; quotient <= rules.factorMax; quotient++) {
+      const dividend = factor * quotient;
+      if (dividend <= rules.dividendMax && quotient === face.target) result.push([dividend, factor]);
+    }
   }
   return result;
 }
 
-function dynamicTarget(op) { return op === 'multiply' || op === 'divide'; }
 function orderedOp(op) { return op === 'subtract' || op === 'divide'; }
+function dynamicEvery(op) {
+  return op === 'multiply' || op === 'divide' ? CONFIG.mulDivTargetEvery : null;
+}
 
 export function usable(tile, move) {
   return Boolean(tile) && tile.lockUntil <= move;
 }
 
 export function findSolution(face, move, { bonus = false, required = null } = {}) {
-  for (let i = 0; i < 25; i++) {
+  const found = listSolutions(face, move, { bonus, required });
+  return found[0] || null;
+}
+
+export function listSolutions(face, move, { bonus = false, required = null } = {}) {
+  const found = [];
+  const n = face.tiles.length;
+  for (let i = 0; i < n; i++) {
     const a = face.tiles[i];
     if (!usable(a, move)) continue;
-    for (let j = 0; j < 25; j++) {
+    for (let j = 0; j < n; j++) {
       const b = face.tiles[j];
       if (i === j || !usable(b, move)) continue;
       if (required !== null && i !== required && j !== required) continue;
-      if (bonus && !a.bonus && !b.bonus) continue;
-      if (answer(face.op, a.value, b.value) === face.target) return [i, j];
+      if (bonus && !a.special && !b.special) continue;
+      if (answer(face.op, a.value, b.value) === face.target) found.push([i, j]);
     }
   }
-  return null;
+  return found;
 }
 
 function shuffle(list, rng) {
@@ -79,61 +116,79 @@ function shuffle(list, rng) {
 }
 
 function randomValue(face, rng) {
-  return int(rng, 1, Math.max(1, face.cap));
+  const rules = face.rules;
+  if (face.op === 'multiply') return int(rng, 2, rules.factorMax);
+  if (face.op === 'divide') {
+    if (rng() < 0.45) return int(rng, 2, rules.factorMax);
+    const factor = int(rng, 2, rules.factorMax);
+    const quotient = int(rng, 2, rules.factorMax);
+    return Math.min(rules.dividendMax, factor * quotient);
+  }
+  return int(rng, 1, rules.tileMax);
 }
 
-function addTarget(cap, rng, previous) {
-  const lo = Math.max(4, Math.min(cap, 8));
-  const hi = Math.max(lo, Math.min(cap * 2 - 1, cap + 8));
+function addTarget(face, rng, previous) {
+  const lo = face.rules.targetMin;
+  const hi = Math.min(face.cap, face.rules.targetMax, face.rules.tileMax * 2);
   const choices = [];
   for (let n = lo; n <= hi; n++) if (n !== previous) choices.push(n);
   return pick(rng, choices.length ? choices : [lo]);
 }
 
-function subtractTarget(cap, rng, previous) {
-  const hi = Math.max(2, Math.min(12, cap - 2));
+function subtractTarget(face, rng, previous) {
+  const hi = Math.max(2, Math.min(face.rules.targetMax, face.rules.tileMax - 1, 12 + face.rules.stage * 2));
   const choices = [];
   for (let n = 2; n <= hi; n++) if (n !== previous) choices.push(n);
   return pick(rng, choices.length ? choices : [2]);
 }
 
-function multiplyTarget(cap, rng, previous) {
-  const hi = Math.max(CONFIG.multiplyFactorMin, Math.min(cap, Math.max(12, Math.round(cap * 0.9))));
-  for (let attempt = 0; attempt < 48; attempt++) {
-    const a = int(rng, CONFIG.multiplyFactorMin, hi);
-    const b = int(rng, CONFIG.multiplyFactorMin, hi);
+function multiplyTarget(face, rng, previous) {
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const a = int(rng, 2, face.rules.factorMax);
+    const b = int(rng, 2, face.rules.factorMax);
     const product = a * b;
-    if (product !== previous && product >= 6) return product;
+    if (product !== previous && product <= face.rules.productMax && product <= face.cap) return product;
   }
-  return Math.max(6, Math.min(cap * cap, (previous || 6) + 2));
+  const valid = [];
+  for (let a = 2; a <= face.rules.factorMax; a++) for (let b = 2; b <= face.rules.factorMax; b++) {
+    const product = a * b;
+    if (product !== previous && product <= face.rules.productMax && product <= face.cap) valid.push(product);
+  }
+  return valid.length ? pick(rng, valid) : 4;
 }
 
-function divideTarget(cap, playSeconds, rng, previous) {
-  const easy = playSeconds < CONFIG.divideEasySeconds;
-  const hi = easy
-    ? Math.max(2, Math.min(CONFIG.divideEasyTargetMax, Math.floor(cap / 3) || 2))
-    : Math.max(3, Math.min(CONFIG.divideTargetMax, Math.floor(cap / 3) || 3));
+function divideTarget(face, rng, previous) {
   const choices = [];
-  for (let n = 2; n <= hi; n++) if (n !== previous) choices.push(n);
+  for (let n = 2; n <= face.rules.factorMax; n++) if (n !== previous) choices.push(n);
   return pick(rng, choices.length ? choices : [2]);
 }
 
-function targetFor(op, cap, playSeconds, rng, previous = null) {
-  if (op === 'add') return addTarget(cap, rng, previous);
-  if (op === 'subtract') return subtractTarget(cap, rng, previous);
-  if (op === 'multiply') return multiplyTarget(cap, rng, previous);
-  return divideTarget(cap, playSeconds, rng, previous);
+function targetFits(face) {
+  const rules = face.rules;
+  const target = face.target;
+  if (!Number.isFinite(target) || target < 1 || target > face.cap) return false;
+  if (face.op === 'add') return target >= rules.targetMin && target <= Math.min(rules.targetMax, rules.tileMax * 2, face.cap);
+  if (face.op === 'subtract') return target >= 2 && target < rules.tileMax;
+  if (face.op === 'multiply') return pairsFor(face).length > 0;
+  return target >= 2 && target <= rules.factorMax;
+}
+
+function targetFor(face, rng, previous = null) {
+  if (face.op === 'add') return addTarget(face, rng, previous);
+  if (face.op === 'subtract') return subtractTarget(face, rng, previous);
+  if (face.op === 'multiply') return multiplyTarget(face, rng, previous);
+  return divideTarget(face, rng, previous);
 }
 
 function plantPair(face, move, rng, indices) {
   const free = indices ?? face.tiles.flatMap((tile, i) => usable(tile, move) ? [i] : []);
   if (free.length < 2) return null;
-  const options = pairsFor(face.op, face.target, face.cap);
+  const options = pairsFor(face);
   if (!options.length) return null;
   const pair = pick(rng, options);
   const [i, j] = shuffle([...free], rng);
-  face.tiles[i].value = pair[0];
-  face.tiles[j].value = pair[1];
+  face.tiles[i].value = clampValue(pair[0], face.cap);
+  face.tiles[j].value = clampValue(pair[1], face.cap);
   return [i, j];
 }
 
@@ -153,23 +208,27 @@ function unlockUntilFree(face, move, needed = 2) {
   return opened;
 }
 
-function bonusIndex(face, move) {
-  return face.tiles.findIndex(tile => usable(tile, move) && tile.bonus);
+function specialIndex(face, move) {
+  return face.tiles.findIndex(tile => usable(tile, move) && tile.special);
 }
 
 function ensureBonusPair(face, move, rng) {
-  const index = bonusIndex(face, move);
+  const index = specialIndex(face, move);
   if (index < 0) return [];
   if (findSolution(face, move, { bonus: true, required: index })) return [];
   const partners = face.tiles.flatMap((tile, i) => usable(tile, move) && i !== index ? [i] : []);
   if (!partners.length) return [];
-  const options = pairsFor(face.op, face.target, face.cap);
+  const options = pairsFor(face);
   if (!options.length) return [];
   const pair = pick(rng, options);
   const partner = pick(rng, partners);
-  face.tiles[index].value = pair[0];
-  face.tiles[partner].value = pair[1];
+  face.tiles[index].value = clampValue(pair[0], face.cap);
+  face.tiles[partner].value = clampValue(pair[1], face.cap);
   return [index, partner];
+}
+
+function wantedPairs(face) {
+  return face.size >= 7 ? CONFIG.minPairsLarge : CONFIG.minPairsSmall;
 }
 
 function ensureSolvable(face, move, rng) {
@@ -177,9 +236,13 @@ function ensureSolvable(face, move, rng) {
   if (face.tiles.filter(tile => usable(tile, move)).length < 2) {
     changed.push(...unlockUntilFree(face, move, 2));
   }
-  if (!findSolution(face, move)) {
-    const planted = plantPair(face, move, rng);
-    if (planted) changed.push(...planted);
+  let guard = 0;
+  while (listSolutions(face, move).length < wantedPairs(face) && guard++ < 6) {
+    const used = new Set(listSolutions(face, move).flat());
+    const free = face.tiles.flatMap((tile, i) => usable(tile, move) && !used.has(i) ? [i] : []);
+    const planted = plantPair(face, move, rng, free.length >= 2 ? free : null);
+    if (!planted) break;
+    changed.push(...planted);
   }
   changed.push(...ensureBonusPair(face, move, rng));
   if (!findSolution(face, move)) {
@@ -190,48 +253,93 @@ function ensureSolvable(face, move, rng) {
 }
 
 function makeTile() {
-  return { value: 1, lockUntil: 0, bonus: false };
+  return { value: 1, lockUntil: 0, special: null };
 }
 
-function makeFace(op, cap, playSeconds, rng) {
+function remapTiles(face, nextSize, rng) {
+  const prevSize = face.size;
+  const prev = face.tiles;
+  const next = Array.from({ length: nextSize * nextSize }, () => null);
+  const grown = [];
+  const shift = (nextSize - prevSize) / 2;
+  for (let r = 0; r < nextSize; r++) {
+    for (let c = 0; c < nextSize; c++) {
+      const i = r * nextSize + c;
+      if (i === centerOf(nextSize)) continue;
+      const or = r - shift;
+      const oc = c - shift;
+      if (or >= 0 && oc >= 0 && or < prevSize && oc < prevSize) {
+        const old = prev[or * prevSize + oc];
+        next[i] = old && (or * prevSize + oc) !== centerOf(prevSize) ? old : makeTile();
+        if (!old || (or * prevSize + oc) === centerOf(prevSize)) {
+          next[i].value = randomValue(face, rng);
+          grown.push(i);
+        }
+      } else {
+        next[i] = makeTile();
+        next[i].value = randomValue(face, rng);
+        grown.push(i);
+      }
+    }
+  }
+  face.size = nextSize;
+  face.tiles = next;
+  return grown;
+}
+
+const OP_STAGE = { add: 1, subtract: 2, multiply: 3, divide: 5 };
+
+function rulesFor(op, stage, cap) {
+  return stageRules(Math.max(stage, OP_STAGE[op] || 1), cap);
+}
+
+function makeFace(op, rules, cap, size, rng) {
   const face = {
     op,
+    rules,
+    size,
     cap,
-    target: targetFor(op, cap, playSeconds, rng),
-    targetIn: dynamicTarget(op) ? 1 : int(rng, CONFIG.addSubTargetEveryMin, CONFIG.addSubTargetEveryMax),
-    tiles: Array.from({ length: 25 }, (_, i) => i === CENTER ? null : makeTile())
+    target: 10,
+    targetIn: dynamicEvery(op) ?? int(rng, CONFIG.addSubTargetEveryMin, CONFIG.addSubTargetEveryMax),
+    tiles: []
   };
+  remapTiles(face, size, rng);
+  face.target = targetFor(face, rng);
   for (const tile of face.tiles) if (tile) tile.value = randomValue(face, rng);
-  const slots = shuffle(face.tiles.flatMap((tile, i) => tile ? [i] : []), rng);
-  const plants = dynamicTarget(op) ? 3 : 5;
-  for (let i = 0; i < plants * 2; i += 2) plantPair(face, 0, rng, slots.slice(i, i + 2));
   ensureSolvable(face, 0, rng);
   return face;
 }
 
 function roundLength(rng, faceIndex, correct) {
-  if (faceIndex === 1 && correct <= 7) return CONFIG.firstSubtractRound;
+  if (faceIndex === 1 && correct <= 16) return CONFIG.firstSubtractRound;
   return int(rng, CONFIG.roundMin, CONFIG.roundMax);
 }
 
-function cubeHasBonus(faces) {
-  return faces.some(face => face.tiles.some(tile => tile?.bonus));
+function cubeHasSpecial(faces) {
+  return faces.some(face => face.tiles.some(tile => tile?.special));
 }
 
 function nextUnlockedFace(from, available) {
+  if (available <= 1) return 0;
   return (from + 1) % available;
 }
 
 export class KoobGame {
-  constructor({ rng = Math.random, best = 0 } = {}) {
+  constructor({ rng = Math.random, best = 0, zen = false, maxSize = 7 } = {}) {
     this.rng = rng;
     this.best = Number.isFinite(best) ? Math.max(0, Math.floor(best)) : 0;
+    this.zen = Boolean(zen);
+    this.maxSize = maxSize >= 9 ? 9 : 7;
     this.reset();
   }
 
   reset() {
     this.correct = 0;
     this.mistakes = 0;
+    this.mistakeRun = 0;
+    this.adaptNotch = 0;
+    this.recoverStreak = 0;
+    this.sawtoothLeft = 0;
     this.score = 0;
     this.streak = 0;
     this.longest = 0;
@@ -239,7 +347,7 @@ export class KoobGame {
     this.timeLeft = CONFIG.startSeconds;
     this.playSeconds = 0;
     this.warned = false;
-    this.lastAvailable = 2;
+    this.lastAvailable = 1;
     this.pendingUnlock = null;
     this.faceIndex = 0;
     this.round = 1;
@@ -251,25 +359,72 @@ export class KoobGame {
     this.endReason = null;
     this.bonusCooldownUntil = 0;
     this.bonusMisses = 0;
-    this.faces = OPERATIONS.map(({ id }) => makeFace(id, valueCapAt(0), 0, this.rng));
+    this.bonusesCollected = 0;
+    this.starLeft = 0;
+    this.freezeLeft = 0;
+    this.lastCorrectAt = -999;
+    this.lateStartedAt = null;
+    this.startBest = this.best;
+    this.peakRings = 2;
+    this.grown = [];
+    this.faces = OPERATIONS.map(({ id }) => makeFace(id, rulesFor(id, 1, CONFIG.earlyCap), CONFIG.earlyCap, 5, this.rng));
+    this.syncRules();
   }
 
   get face() { return this.faces[this.faceIndex]; }
-  get cap() { return valueCapAt(this.playSeconds); }
-  get availableFaces() { return unlockedFaces(this.correct, this.playSeconds); }
-  get difficulty() { return difficultyAt(this.playSeconds, this.correct); }
+  get baseStage() { return stageFromCorrect(this.correct); }
+  get stage() {
+    let stage = this.baseStage;
+    if (this.sawtoothLeft > 0) stage = Math.max(1, stage - 1);
+    stage = Math.max(1, stage - this.adaptNotch);
+    return stage;
+  }
+  get rules() { return stageRules(this.stage, this.cap); }
+  get cap() { return valueCapAt(this.playSeconds, this.correct, this.lateStartedAt); }
+  get operationStage() { return Math.max(1, this.baseStage - this.adaptNotch); }
+  get availableFaces() { return unlockedFaces(this.operationStage); }
+  get difficulty() { return difficultyAt(this.stage); }
+  get boardSize() { return boardSizeForRings(this.peakRings); }
+  get center() { return centerOf(this.boardSize); }
+
+  noteLateCap() {
+    if (this.lateStartedAt === null && (this.playSeconds >= CONFIG.lateCapAfterSeconds || this.correct >= CONFIG.lateCapAfterCorrect)) {
+      this.lateStartedAt = this.playSeconds;
+    }
+  }
 
   addTime(seconds) {
+    if (this.zen) return 0;
     const before = this.timeLeft;
     this.timeLeft = Math.min(CONFIG.timeCap, this.timeLeft + Math.max(0, seconds));
     return this.timeLeft - before;
   }
 
-  refreshCaps() {
+  syncRules() {
+    this.noteLateCap();
+    const rings = ringsFor(this.correct, this.maxSize);
+    if (rings > this.peakRings) this.peakRings = rings;
+    const size = this.boardSize;
     const cap = this.cap;
+    const grown = [];
     for (const face of this.faces) {
-      if (face.cap !== cap) face.cap = cap;
+      const rules = rulesFor(face.op, this.stage, cap);
+      face.rules = rules;
+      face.cap = cap;
+      if (face.size !== size) grown.push(...remapTiles(face, size, this.rng).map(i => ({ face, i })));
+      if (!targetFits(face)) {
+        face.target = targetFor(face, this.rng, face.target);
+        face.targetIn = dynamicEvery(face.op) ?? int(this.rng, CONFIG.addSubTargetEveryMin, CONFIG.addSubTargetEveryMax);
+      }
+      for (const tile of face.tiles) {
+        if (!tile) continue;
+        if (face.op === 'multiply' && (tile.value < 2 || tile.value > rules.factorMax)) tile.value = randomValue(face, this.rng);
+        else if (tile.value > cap || tile.value < 1) tile.value = randomValue(face, this.rng);
+      }
+      ensureSolvable(face, this.correct, this.rng);
     }
+    this.grown = grown.filter(item => item.face === this.face).map(item => item.i);
+    return this.grown;
   }
 
   noteUnlocks() {
@@ -278,6 +433,28 @@ export class KoobGame {
       this.pendingUnlock = count - 1;
       this.remaining = Math.min(this.remaining, CONFIG.unlockAppearWithin);
     }
+    if (count < this.lastAvailable) this.pendingUnlock = null;
+    this.lastAvailable = count;
+  }
+
+  retreatIfLocked() {
+    if (this.faceIndex < this.availableFaces) return null;
+    const previous = this.faceIndex;
+    const next = Math.max(0, this.availableFaces - 1);
+    this.faceIndex = next;
+    this.remaining = roundLength(this.rng, next, this.correct);
+    this.syncRules();
+    const reopened = this.reopenFace(next);
+    ensureSolvable(this.face, this.correct, this.rng);
+    return {
+      from: previous,
+      to: next,
+      newOperation: false,
+      reopened,
+      bonusIndex: null,
+      changes: reopened,
+      steps: (next - previous + 4) % 4 || 4
+    };
   }
 
   chooseLockMoves() {
@@ -287,11 +464,11 @@ export class KoobGame {
   reopenFace(faceIndex) {
     const face = this.faces[faceIndex];
     const reopened = [];
-    for (let i = 0; i < 25; i++) {
+    for (let i = 0; i < face.tiles.length; i++) {
       const tile = face.tiles[i];
       if (tile && tile.lockUntil > 0 && tile.lockUntil <= this.correct) {
         tile.lockUntil = 0;
-        tile.bonus = false;
+        tile.special = null;
         tile.value = randomValue(face, this.rng);
         reopened.push(i);
       }
@@ -302,7 +479,7 @@ export class KoobGame {
   maybeSpawnBonus(reopened) {
     if (this.playSeconds < CONFIG.bonusDelaySeconds) return null;
     if (this.correct < this.bonusCooldownUntil) return null;
-    if (cubeHasBonus(this.faces)) return null;
+    if (cubeHasSpecial(this.faces)) return null;
     if (!reopened.length) return null;
     const chance = bonusAttemptChance(this.difficulty, this.bonusMisses);
     if (this.rng() > chance) {
@@ -310,26 +487,68 @@ export class KoobGame {
       return null;
     }
     const index = pick(this.rng, reopened);
-    this.face.tiles[index].bonus = true;
+    this.face.tiles[index].special = pick(this.rng, SPECIALS);
     this.bonusMisses = 0;
     return index;
   }
 
   maybeChangeTarget(face) {
-    if (dynamicTarget(face.op)) {
-      face.target = targetFor(face.op, face.cap, this.playSeconds, this.rng, face.target);
-      face.targetIn = 1;
-      return face.target;
-    }
     face.targetIn -= 1;
     if (face.targetIn > 0) return null;
-    face.target = targetFor(face.op, face.cap, this.playSeconds, this.rng, face.target);
-    face.targetIn = int(this.rng, CONFIG.addSubTargetEveryMin, CONFIG.addSubTargetEveryMax);
+    face.target = targetFor(face, this.rng, face.target);
+    face.targetIn = dynamicEvery(face.op) ?? int(this.rng, CONFIG.addSubTargetEveryMin, CONFIG.addSubTargetEveryMax);
     return face.target;
   }
 
+  noteMistakeAdapt() {
+    this.mistakeRun += 1;
+    this.recoverStreak = 0;
+    if (this.mistakeRun >= CONFIG.adaptMistakes) {
+      this.adaptNotch = Math.min(2, this.adaptNotch + 1);
+      this.mistakeRun = 0;
+    }
+  }
+
+  noteCleanAdapt() {
+    this.mistakeRun = 0;
+    this.recoverStreak += 1;
+    if (this.adaptNotch > 0 && this.recoverStreak >= CONFIG.adaptRecoverStreak) {
+      this.adaptNotch -= 1;
+      this.recoverStreak = 0;
+    }
+  }
+
+  applySpecial(kind) {
+    if (!kind) return { kind: null, added: 0, burst: false };
+    this.bonusesCollected += 1;
+    this.bonusCooldownUntil = this.correct + CONFIG.bonusCooldownMoves;
+    if (kind === 'time') return { kind, added: this.addTime(CONFIG.specialTimeSeconds), burst: false };
+    if (kind === 'freeze') {
+      if (!this.zen) this.freezeLeft = Math.max(this.freezeLeft, CONFIG.freezeSeconds);
+      return { kind, added: 0, burst: false };
+    }
+    if (kind === 'star') {
+      this.starLeft = CONFIG.starAnswers;
+      return { kind, added: 0, burst: false };
+    }
+    if (kind === 'burst') {
+      const face = this.face;
+      for (const tile of face.tiles) {
+        if (tile && tile.lockUntil <= this.correct) {
+          tile.value = randomValue(face, this.rng);
+          tile.special = null;
+        }
+      }
+      if (face.op === 'add') face.target = Math.min(face.rules.targetMax, Math.max(face.rules.targetMin, 12));
+      ensureSolvable(face, this.correct, this.rng);
+      return { kind, added: 0, burst: true };
+    }
+    return { kind, added: 0, burst: false };
+  }
+
   choose(index) {
-    if (this.over || !Number.isInteger(index) || index < 0 || index > 24 || !usable(this.face.tiles[index], this.correct)) {
+    const face = this.face;
+    if (this.over || !Number.isInteger(index) || index < 0 || index >= face.tiles.length || !usable(face.tiles[index], this.correct)) {
       return { type: 'blocked' };
     }
     if (this.selected === index) {
@@ -344,7 +563,6 @@ export class KoobGame {
 
     const first = this.selected;
     const second = index;
-    const face = this.face;
     const a = face.tiles[first].value;
     const b = face.tiles[second].value;
     this.selected = null;
@@ -359,48 +577,69 @@ export class KoobGame {
       this.mistakes += 1;
       this.streak = 0;
       this.multiplier = 1;
-      this.timeLeft = Math.max(0, this.timeLeft - CONFIG.mistakePenalty);
-      if (this.timeLeft <= 0) {
-        this.over = true;
-        this.endReason = 'time';
+      this.noteMistakeAdapt();
+      if (!this.zen) {
+        this.timeLeft = Math.max(0, this.timeLeft - CONFIG.mistakePenalty);
+        if (this.timeLeft <= 0) {
+          this.over = true;
+          this.endReason = 'time';
+        }
       }
+      this.syncRules();
+      ensureSolvable(face, this.correct, this.rng);
+      const retreat = this.retreatIfLocked();
       return {
         type: 'wrong',
+        turn: retreat,
         indices: [first, second],
         expression,
-        penalty: CONFIG.mistakePenalty,
+        penalty: this.zen ? 0 : CONFIG.mistakePenalty,
         over: this.over
       };
     }
 
     const n = this.correct;
+    const combo = this.playSeconds - this.lastCorrectAt <= CONFIG.comboWindowSeconds;
     this.correct += 1;
     this.streak += 1;
     this.longest = Math.max(this.longest, this.streak);
     this.multiplier = streakMultiplier(this.streak);
     this.remaining -= 1;
+    this.noteCleanAdapt();
+    if (this.sawtoothLeft > 0) this.sawtoothLeft -= 1;
     this.noteUnlocks();
+    this.lastCorrectAt = this.playSeconds;
 
-    const bonus = Boolean(face.tiles[first].bonus || face.tiles[second].bonus);
-    let points = CONFIG.basePoints * this.multiplier;
-    if (bonus) {
-      points = Math.round(points * CONFIG.bonusScoreFactor);
-      this.bonusCooldownUntil = this.correct + CONFIG.bonusCooldownMoves;
-    }
+    const special = face.tiles[first].special || face.tiles[second].special;
+    const star = this.starLeft > 0;
+    if (star) this.starLeft -= 1;
+    const points = pairScore(a, b, {
+      multiplier: this.multiplier,
+      combo,
+      special: Boolean(special),
+      star
+    });
     this.score += points;
+    const record = this.score > this.startBest && this.score >= this.best;
     this.best = Math.max(this.best, this.score);
 
     let added = this.addTime(timeBonusSeconds(n));
     const milestone = this.correct % CONFIG.milestoneEvery === 0 ? this.correct : 0;
-    if (milestone) added += this.addTime(CONFIG.milestoneSeconds);
+    if (milestone) {
+      added += this.addTime(CONFIG.milestoneSeconds);
+      this.sawtoothLeft = CONFIG.sawtoothEasyMoves;
+    }
 
     const lockMoves = [this.chooseLockMoves(), this.chooseLockMoves()];
     [first, second].forEach((tileIndex, i) => {
       face.tiles[tileIndex].lockUntil = this.correct + lockMoves[i];
-      face.tiles[tileIndex].bonus = false;
+      face.tiles[tileIndex].special = null;
     });
 
-    this.refreshCaps();
+    const specialResult = this.applySpecial(special);
+    added += specialResult.added;
+
+    const grown = this.syncRules();
     const reopened = this.reopenFace(this.faceIndex);
     const bonusIndexSpawned = this.maybeSpawnBonus(reopened);
     const newTarget = this.maybeChangeTarget(face);
@@ -411,29 +650,39 @@ export class KoobGame {
       indices: [first, second],
       expression,
       points,
-      bonus,
+      combo,
+      special,
+      bonus: Boolean(special),
       added,
       shownAdded: Math.round(added),
       milestone,
+      record,
       newTarget,
       lockMoves,
-      changes: [...new Set([...reopened, ...repair])],
+      changes: [...new Set([...reopened, ...repair, ...grown])],
       reopened,
+      grown,
       bonusIndex: bonusIndexSpawned,
+      burst: specialResult.burst,
       turn: null,
-      over: false
+      over: false,
+      size: this.boardSize
     };
 
-    if (this.remaining <= 0) event.turn = this.rotate();
-    else if (!findSolution(face, this.correct)) ensureSolvable(face, this.correct, this.rng);
+    const retreat = this.retreatIfLocked();
+    if (retreat) event.turn = retreat;
+    else if (this.availableFaces > 1 && this.remaining <= 0) event.turn = this.rotate();
+    else if (this.availableFaces <= 1 && this.remaining <= 0) this.remaining = roundLength(this.rng, 0, this.correct);
+    else if (!findSolution(this.face, this.correct)) ensureSolvable(this.face, this.correct, this.rng);
     event.over = this.over;
+    event.size = this.boardSize;
     return event;
   }
 
   rotate() {
     const previous = this.faceIndex;
     this.noteUnlocks();
-    const count = this.availableFaces;
+    const count = Math.max(1, this.availableFaces);
     let next;
     let newOperation = false;
     if (this.pendingUnlock !== null && this.pendingUnlock < count) {
@@ -447,14 +696,12 @@ export class KoobGame {
     this.faceIndex = next;
     this.round += 1;
     this.remaining = roundLength(this.rng, next, this.correct);
-    this.refreshCaps();
+    this.syncRules();
     const reopened = this.reopenFace(next);
     const bonusIndexSpawned = this.maybeSpawnBonus(reopened);
     const face = this.face;
-    face.target = targetFor(face.op, face.cap, this.playSeconds, this.rng, face.target);
-    face.targetIn = dynamicTarget(face.op)
-      ? 1
-      : int(this.rng, CONFIG.addSubTargetEveryMin, CONFIG.addSubTargetEveryMax);
+    face.target = targetFor(face, this.rng, face.target);
+    face.targetIn = dynamicEvery(face.op) ?? int(this.rng, CONFIG.addSubTargetEveryMin, CONFIG.addSubTargetEveryMax);
     const repair = ensureSolvable(face, this.correct, this.rng);
     return {
       from: previous,
@@ -463,7 +710,7 @@ export class KoobGame {
       reopened,
       bonusIndex: bonusIndexSpawned,
       changes: [...new Set([...reopened, ...repair])],
-      steps: (next - previous + 4) % 4 || 4
+      steps: count <= 1 ? 0 : ((next - previous + 4) % 4 || 4)
     };
   }
 
@@ -480,8 +727,12 @@ export class KoobGame {
   tick(seconds, { paused = false } = {}) {
     if (this.over || paused || !Number.isFinite(seconds) || seconds <= 0) return null;
     this.playSeconds += seconds;
-    this.refreshCaps();
-    this.noteUnlocks();
+    this.noteLateCap();
+    if (this.zen) return null;
+    if (this.freezeLeft > 0) {
+      this.freezeLeft = Math.max(0, this.freezeLeft - seconds);
+      return this.freezeLeft === 0 ? { type: 'thaw' } : { type: 'frozen' };
+    }
     this.timeLeft = Math.max(0, this.timeLeft - seconds);
     if (this.timeLeft <= 0) {
       this.over = true;

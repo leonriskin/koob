@@ -1,6 +1,6 @@
 # KOOB
 
-A calm endless arithmetic puzzle on a rotating cube. Version 0.4 — one countdown clock, four colored operation faces, locked tiles, and a local personal best.
+A calm arithmetic puzzle on a rotating cube. Version 0.5 starts with addition and subtraction, keeps early numbers at 99 or less, and grows the board as a player gets stronger.
 
 ## Run locally
 
@@ -23,23 +23,23 @@ The root is also directly compatible with GitHub Pages (main branch, repository 
 
 ## How to play
 
-- Each cube face is a whole color: addition green, subtraction blue, multiplication orange, division purple. The center tile always shows that face’s operator and the target.
-- Tap two tiles. Subtraction and division use tap order. A correct pair in reverse order asks you to swap; it is not a mistake.
-- The clock starts at 120 seconds and ends the run at 0. Correct answers add time, mistakes subtract 3 seconds, and the clock never exceeds 150 seconds. The clock pauses while the cube turns and while Help is open. Help hides the board.
-- Used tiles lock for 2 or 3 correct moves, then reopen with new numbers. After 50 seconds, a gold +50% tile can appear on a reopening tile.
-- Two hints per run each reveal one useful tile. Multiplication unlocks after 8 correct answers or 60 seconds; division after 14 correct answers or 120 seconds.
-- Every 10 correct answers awards +5 seconds. The streak multiplier rises every 10 correct answers in a row, up to ×5, and resets on a mistake.
+- The first stage is addition only, on a 5×5 face, with targets from 10 to 20. Subtraction joins before 30 correct answers, and the cube then alternates only between plus and minus.
+- Multiplication unlocks after about 30 correct answers, and division much later. Time alone never unlocks them. Two mistakes in a row can lock multiplication and division again.
+- The board grows from 5×5 to 7×7, and to 9×9 only when tiles can stay at least 44 px. Early values stay at 99 or below; after a long run the cap can rise slowly toward 150.
+- Tap two tiles that make the center target. Subtraction and division use tap order.
+- Timed mode uses one clock. Zen mode has no clock. Daily Cube uses one shared deal for the UTC date, with its own best score. Bigger pairs, combos, and special tiles score more. Used tiles turn grey and show how many moves remain before they reopen. The game-over card can be shared.
+- Three short intro slides play automatically only for a new player, when this device has no saved score and no finished game. Skip starts immediately. After that, games start directly. How to play stays on the screen and can replay the slides.
 
 ## Architecture
 
 | Path | Responsibility |
 | --- | --- |
-| `src/config.js` | All tunable numbers. |
-| `src/game.js` | Pure arithmetic, timer, locks, bonuses, rotation, scoring. |
-| `src/main.js` | Input, cube motion, HUD, intro, persistence. |
-| `src/style.css` | Portrait layout and CSS 3D cube. |
-| `src/audio.js` | Synthesized sounds and vibration toggles. |
-| `src/effects.js` | Sparks, fireworks, and milestone confetti. |
-| `tests/game.test.mjs` | Rule invariants and seeded runs. |
+| `src/config.js` | All tunable numbers, including kid stages and the timer. |
+| `src/game.js` | Pure arithmetic, timer, locks, board growth, scoring. |
+| `src/main.js` | Input, cube motion, HUD, intro slides, persistence. |
+| `src/style.css` | Portrait layout, CSS 3D cube, intro cartoons. |
+| `scripts/simulate.mjs` | Run-length simulation for the timer tune. |
 
-`showInterstitialAd()` is a no-op hook called after a lost run, before the next one.
+## License
+
+No license has been selected yet. All rights reserved by the repository owner.

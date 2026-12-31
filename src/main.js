@@ -1,33 +1,73 @@
-import { KoobGame, OPERATIONS, CENTER, findSolution } from './game.js?v=0.4.0';
-import { CONFIG } from './config.js?v=0.4.0';
-import { createEffects } from './effects.js?v=0.4.0';
-import { createAudio } from './audio.js?v=0.4.0';
+import { KoobGame, OPERATIONS, findSolution } from './game.js?v=0.5.0';
+import { CONFIG, maxBoardSizeFor, utcDateKey, dailyNumber, dailySeed, mulberry32 } from './config.js?v=0.5.0';
+import { createEffects } from './effects.js?v=0.5.0';
+import { createAudio } from './audio.js?v=0.5.0';
 
 const $ = id => document.getElementById(id);
 const bestKey = 'koob.personalBest.v1';
-const introKey = 'koob.introSeen.v1';
+const zenBestKey = 'koob.zenBest.v1';
+const modeKey = 'koob.mode.v1';
+const completedKey = 'koob.completed.v1';
 const WORDS = ['Add', 'Subtract', 'Multiply', 'Divide'];
 
+function readMode() {
+  try {
+    const saved = localStorage.getItem(modeKey);
+    return saved === 'zen' || saved === 'daily' ? saved : 'timed';
+  } catch { return 'timed'; }
+}
+function saveMode(mode) {
+  try { localStorage.setItem(modeKey, mode); } catch {}
+}
+function dailyBestKey(dateKey = utcDateKey()) { return 'koob.dailyBest.' + dateKey; }
+function activeBestKey() {
+  const current = readMode();
+  if (current === 'zen') return zenBestKey;
+  if (current === 'daily') return dailyBestKey();
+  return bestKey;
+}
 function readBest() {
-  try { return Number(localStorage.getItem(bestKey)) || 0; } catch { return 0; }
+  try { return Number(localStorage.getItem(activeBestKey())) || 0; } catch { return 0; }
 }
 function saveBest() {
-  try { localStorage.setItem(bestKey, String(game.best)); } catch {}
+  try { localStorage.setItem(activeBestKey(), String(game.best)); } catch {}
 }
-function introSeen() {
-  try { return localStorage.getItem(introKey) === '1'; } catch { return false; }
+function isNewPlayer() {
+  try {
+    const timed = Number(localStorage.getItem(bestKey)) || 0;
+    const zen = Number(localStorage.getItem(zenBestKey)) || 0;
+    const daily = Number(localStorage.getItem(dailyBestKey())) || 0;
+    const completed = localStorage.getItem(completedKey) === '1';
+    return timed <= 0 && zen <= 0 && daily <= 0 && !completed;
+  } catch {
+    return true;
+  }
 }
-function markIntro() {
-  try { localStorage.setItem(introKey, '1'); } catch {}
+function markCompleted() {
+  try { localStorage.setItem(completedKey, '1'); } catch {}
 }
 
 export function showInterstitialAd() {
-  // Future ad SDK hook. Intentionally empty in v0.4.
+  // Future ad SDK hook. Intentionally empty in v0.5.
 }
 window.showInterstitialAd = showInterstitialAd;
 
-const game = new KoobGame({ best: readBest() });
+let mode = readMode();
+function screenMaxSize() {
+  return maxBoardSizeFor(window.innerWidth, window.innerHeight);
+}
+function makeGame() {
+  const daily = mode === 'daily';
+  return new KoobGame({
+    best: readBest(),
+    zen: mode === 'zen',
+    maxSize: daily ? 7 : screenMaxSize(),
+    rng: daily ? mulberry32(dailySeed(utcDateKey())) : Math.random
+  });
+}
+let game = makeGame();
 window.koob = game;
+const SPECIAL_MARK = { time: '⏱', freeze: '❄', star: '★', burst: '✹' };
 
 const cube = $('cube');
 const tilt = $('tilt');
@@ -65,11 +105,17 @@ function stopTimers() {
   timers = [];
 }
 
+let builtSize = 0;
 function createPanels() {
+  const size = game.boardSize;
+  if (builtSize === size && panels[0].children.length === size * size) return;
+  builtSize = size;
+  document.body.dataset.size = String(size);
   for (const [f, panel] of panels.entries()) {
+    panel.replaceChildren();
     panel.setAttribute('aria-label', OPERATIONS[f].title + ' face');
-    for (let i = 0; i < 25; i++) {
-      if (i === CENTER) {
+    for (let i = 0; i < size * size; i++) {
+      if (i === game.center) {
         const t = document.createElement('div');
         t.className = 'target';
         t.dataset.index = i;
@@ -81,7 +127,7 @@ function createPanels() {
       b.type = 'button';
       b.className = 'tile';
       b.dataset.index = i;
-      b.innerHTML = '<span class="num"></span><span class="lock-icon" aria-hidden="true"></span><span class="bonus-mark">+50%</span>';
+      b.innerHTML = '<span class="num"></span><span class="lock-icon" aria-hidden="true"></span><span class="lock-count" aria-hidden="true"></span><span class="bonus-mark"></span>';
       b.addEventListener('pointerdown', () => {
         if (!b.disabled) b.classList.add('pressed');
       });
@@ -111,6 +157,10 @@ function setAccent(index) {
 }
 
 function renderFaces() {
+  createPanels();
+  document.body.classList.toggle('zen', game.zen);
+  document.body.classList.toggle('frozen', game.freezeLeft > 0);
+  document.body.dataset.streak = game.streak >= 15 ? '15' : game.streak >= 10 ? '10' : game.streak >= 5 ? '5' : '0';
   for (const [f, panel] of panels.entries()) {
     const data = game.faces[f];
     const isActive = f === displayed;
@@ -118,25 +168,38 @@ function renderFaces() {
     panel.setAttribute('aria-hidden', String(!isActive));
     for (const child of panel.children) {
       const i = Number(child.dataset.index);
-      if (i === CENTER) {
+      if (i === game.center) {
         child.querySelector('.op').textContent = OPERATIONS[f].sign;
         child.querySelector('.goal').textContent = data.target;
         child.setAttribute('aria-label', OPERATIONS[f].title + ' target ' + data.target);
         continue;
       }
       const tile = data.tiles[i];
+      child.classList.toggle('absent', !tile);
+      if (!tile) {
+        child.disabled = true;
+        child.tabIndex = -1;
+        child.querySelector('.num').textContent = '';
+        child.querySelector('.lock-count').textContent = '';
+        continue;
+      }
       const locked = tile.lockUntil > game.correct;
+      const left = Math.max(0, tile.lockUntil - game.correct);
       const selected = f === game.faceIndex && game.selected === i;
       const hinted = f === game.faceIndex && game.hinted === i;
       child.querySelector('.num').textContent = tile.value;
+      child.querySelector('.lock-count').textContent = locked ? String(left) : '';
       child.classList.toggle('locked', locked);
       child.classList.toggle('selected', selected && !locked);
-      child.classList.toggle('bonus', Boolean(tile.bonus && !locked));
+      child.classList.toggle('bonus', Boolean(tile.special && !locked));
+      child.classList.remove('special-time', 'special-freeze', 'special-star', 'special-burst');
+      if (tile.special && !locked) child.classList.add('special-' + tile.special);
+      child.querySelector('.bonus-mark').textContent = tile.special && !locked ? SPECIAL_MARK[tile.special] : '';
       child.classList.toggle('hinted', hinted && !locked);
       child.disabled = !isActive || busy || locked || game.over;
       child.tabIndex = isActive && !child.disabled ? 0 : -1;
       child.setAttribute('aria-pressed', String(selected));
-      child.setAttribute('aria-label', locked ? 'Locked tile' : tile.value + (tile.bonus ? ' bonus plus 50 percent' : '') + (hinted ? ' hint' : '') + (selected ? ' selected' : ''));
+      child.setAttribute('aria-label', locked ? 'Locked tile, opens in ' + left + ' moves' : tile.value + (tile.special ? ' special ' + tile.special : '') + (hinted ? ' hint' : '') + (selected ? ' selected' : ''));
     }
   }
 }
@@ -144,8 +207,13 @@ function renderFaces() {
 function renderHUD() {
   $('score').textContent = formatScore(game.score);
   $('best').textContent = formatScore(game.best);
-  $('timer').textContent = formatTime(game.timeLeft);
-  $('timer-fill').style.width = Math.max(0, Math.min(100, game.timeLeft / CONFIG.timeCap * 100)) + '%';
+  $('timer').textContent = game.zen ? 'Zen' : formatTime(game.timeLeft);
+  $('timer-fill').style.width = game.zen ? '100%' : Math.max(0, Math.min(100, game.timeLeft / CONFIG.timeCap * 100)) + '%';
+  document.body.classList.toggle('frozen', game.freezeLeft > 0);
+  $('mode-timed').setAttribute('aria-pressed', String(mode === 'timed'));
+  $('mode-zen').setAttribute('aria-pressed', String(mode === 'zen'));
+  $('mode-daily').setAttribute('aria-pressed', String(mode === 'daily'));
+  $('mode-daily').textContent = 'Daily #' + dailyNumber();
   $('hint-count').textContent = game.hints;
   $('hint').disabled = busy || game.over || game.hints === 0 || game.hinted !== null || rules.open || intro.open;
   $('sound-toggle').textContent = audio.soundOn ? 'Sound on' : 'Sound off';
@@ -258,10 +326,14 @@ function choose(index) {
     audio.wrong();
     els.forEach(el => el.classList.add('shake'));
     later(() => els.forEach(el => el.classList.remove('shake')), 240);
-    showDelta('−' + event.penalty + ' s', true);
+    if (event.penalty) showDelta('−' + event.penalty + ' s', true);
     saveBest();
     render();
-    if (event.over) {
+    if (event.turn) {
+      busy = true;
+      renderFaces();
+      later(() => turn(event.turn), reduced.matches ? 80 : CONFIG.rotateDelayMs);
+    } else if (event.over) {
       busy = true;
       later(showEnd, 420);
     }
@@ -270,18 +342,31 @@ function choose(index) {
 
   audio.correct(game.streak);
   saveBest();
+  if (event.size !== builtSize) render();
+  const live = panels[displayed];
   els.forEach(el => el.classList.add('pop'));
   later(() => els.forEach(el => el.classList.remove('pop')), 320);
-  showDelta('+' + event.shownAdded + ' s');
-  animateLock(panel, event.indices);
-  if (event.reopened?.length) animateReopen(panel, event.reopened, event.bonusIndex);
-  if (event.bonus) {
-    effect.fireworks(midpoint(panel.children[CENTER]));
+  if (!game.zen) showDelta('+' + event.shownAdded + ' s');
+  if (event.grown?.length) {
+    event.grown.forEach(i => live.children[i]?.classList.add('grow'));
+    later(() => event.grown.forEach(i => live.children[i]?.classList.remove('grow')), CONFIG.growPopMs);
+  }
+  animateLock(live, event.indices);
+  if (event.reopened?.length) animateReopen(live, event.reopened, event.bonusIndex);
+  flyLoot(live, event);
+  if (event.combo) showPop('Combo ×2');
+  if (event.special) {
+    effect.fireworks(midpoint(live.children[game.center]));
     audio.bonus();
+    showPop(specialLabel(event.special));
+  }
+  if (event.record) {
+    effect.confetti();
+    effect.fireworks(midpoint($('score')));
   }
   if (event.bonusIndex !== null) {
     later(() => {
-      const tile = panel.children[event.bonusIndex];
+      const tile = live.children[event.bonusIndex];
       if (tile) effect.sparks(midpoint(tile));
       audio.bonus();
     }, reduced.matches ? 0 : 280);
@@ -289,7 +374,9 @@ function choose(index) {
   if (event.milestone) {
     celebrate(event.milestone);
     effect.confetti();
+    effect.fireworks(midpoint(live.children[game.center]));
   }
+  if (game.streak === 5 || game.streak === 10 || game.streak === 15) audio.correct(game.streak + 2);
   render();
   if (event.turn) {
     busy = true;
@@ -349,13 +436,34 @@ function turn(move) {
   requestAnimationFrame(frame);
 }
 
+function countUp(el, value) {
+  const target = Math.round(value);
+  if (reduced.matches) {
+    el.textContent = formatScore(target);
+    return;
+  }
+  const start = performance.now();
+  const dur = 700;
+  function frame(now) {
+    const t = Math.min(1, (now - start) / dur);
+    el.textContent = formatScore(Math.round(target * t));
+    if (t < 1) requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+}
+
 function showEnd() {
-  const record = game.score > 0 && game.score >= game.best && game.score > readBest();
+  const record = game.score > 0 && game.score > game.startBest;
+  markCompleted();
   saveBest();
-  $('end-score').textContent = formatScore(game.score);
+  countUp($('end-score'), game.score);
   $('end-best').textContent = formatScore(game.best);
-  $('end-note').textContent = game.score > 0 && game.score === game.best ? 'New personal best.' : '';
-  audio.gameOver(game.score > 0 && game.score === game.best);
+  countUp($('end-streak'), game.longest);
+  countUp($('end-bonus'), game.bonusesCollected);
+  $('end-note').textContent = record ? 'New personal best.' : '';
+  end.classList.toggle('record', record);
+  if (record) effect.confetti();
+  audio.gameOver(record);
   pendingAd = true;
   end.showModal();
 }
@@ -384,7 +492,9 @@ function reset() {
   if (end.open) end.close();
   if (rules.open) rules.close();
   hideBoard(false);
-  game.reset();
+  game = makeGame();
+  window.koob = game;
+  builtSize = 0;
   displayed = 0;
   angle = 0;
   busy = false;
@@ -421,29 +531,75 @@ $('hint').addEventListener('click', () => {
   render();
 });
 $('again').addEventListener('click', reset);
+$('new-game').addEventListener('click', startNewGame);
 $('help').addEventListener('click', openRules);
 $('close-rules').addEventListener('click', closeRules);
-$('show-intro').addEventListener('click', () => {
-  rules.close();
-  intro.showModal();
-});
-$('close-intro').addEventListener('click', () => {
-  markIntro();
-  intro.close();
+
+let slide = 0;
+function showSlide(index) {
+  slide = Math.max(0, Math.min(2, index));
+  for (const node of intro.querySelectorAll('.slide')) node.hidden = Number(node.dataset.slide) !== slide;
+  [...$('intro-dots').children].forEach((dot, i) => dot.classList.toggle('on', i === slide));
+  $('intro-next').textContent = slide === 2 ? 'Let’s play' : 'Next';
+}
+function openIntro() {
+  showSlide(0);
+  hideBoard(true);
+  if (!intro.open) intro.showModal();
+}
+function finishIntro() {
+  if (intro.open) intro.close();
   hideBoard(false);
   lastTick = performance.now();
+}
+function startNewGame() {
+  reset();
+  if (isNewPlayer()) openIntro();
+}
+$('show-intro').addEventListener('click', () => {
+  rules.close();
+  openIntro();
 });
+$('intro-next').addEventListener('click', () => {
+  if (slide < 2) showSlide(slide + 1);
+  else finishIntro();
+});
+$('skip-intro').addEventListener('click', finishIntro);
 intro.addEventListener('cancel', e => {
   e.preventDefault();
-  markIntro();
-  intro.close();
-  hideBoard(false);
+  finishIntro();
 });
-intro.addEventListener('click', e => {
-  if (e.target === intro) {
-    markIntro();
-    intro.close();
-    hideBoard(false);
+
+function setMode(next) {
+  if (next === mode) return;
+  mode = next;
+  saveMode(mode);
+  startNewGame();
+}
+$('mode-timed').addEventListener('click', () => setMode('timed'));
+$('mode-zen').addEventListener('click', () => setMode('zen'));
+$('mode-daily').addEventListener('click', () => setMode('daily'));
+
+function shareText() {
+  const daily = mode === 'daily' ? ' · Daily #' + dailyNumber() : '';
+  return 'KOOB 🧊 ' + formatScore(game.score) + ' pts · streak ' + game.longest + daily + '\n' + location.origin + location.pathname;
+}
+$('share').addEventListener('click', async () => {
+  const text = shareText();
+  try {
+    if (navigator.share) {
+      await navigator.share({ title: 'KOOB', text });
+      return;
+    }
+  } catch (error) {
+    if (error && error.name === 'AbortError') return;
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    $('share').textContent = 'Copied';
+    later(() => { $('share').textContent = 'Share'; }, 1200);
+  } catch {
+    $('share').textContent = 'Copy failed';
   }
 });
 rules.addEventListener('close', () => hideBoard(false));
@@ -460,12 +616,48 @@ addEventListener('keydown', e => {
 
 createPanels();
 render();
-if (!introSeen()) {
-  hideBoard(true);
-  intro.showModal();
-}
+if (isNewPlayer()) openIntro();
 requestAnimationFrame(tick);
 
 // Keep a tiny unused import honest for tests that inspect the module graph.
+function specialLabel(kind) {
+  if (kind === 'time') return '+5 s';
+  if (kind === 'freeze') return 'Freeze';
+  if (kind === 'star') return 'Double ×3';
+  if (kind === 'burst') return 'Burst';
+  return '';
+}
+
+function showPop(text) {
+  const el = $('combo-pop');
+  el.textContent = text;
+  el.hidden = false;
+  el.classList.remove('show');
+  void el.offsetWidth;
+  el.classList.add('show');
+  later(() => { el.classList.remove('show'); el.hidden = true; }, 900);
+}
+
+function flyLoot(panel, event) {
+  if (reduced.matches) return;
+  const from = midpoint(panel.children[event.indices[1]] || panel.children[game.center]);
+  const bits = [['+' + event.points, $('score')]];
+  if (!game.zen && event.shownAdded) bits.push(['+' + event.shownAdded + 's', $('timer')]);
+  for (const [text, destEl] of bits) {
+    const fly = document.createElement('span');
+    fly.className = 'floater';
+    fly.textContent = text;
+    fly.style.left = from.x + 'px';
+    fly.style.top = from.y + 'px';
+    document.body.append(fly);
+    const dest = destEl.getBoundingClientRect();
+    requestAnimationFrame(() => {
+      fly.style.transform = 'translate(' + (dest.left - from.x) + 'px,' + (dest.top - from.y) + 'px) scale(0.8)';
+      fly.style.opacity = '0';
+    });
+    later(() => fly.remove(), 800);
+  }
+}
+
 void findSolution;
 void tilt;

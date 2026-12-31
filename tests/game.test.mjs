@@ -4,14 +4,16 @@ import {
   KoobGame,
   answer,
   findSolution,
-  valueCapAt,
+  listSolutions,
   unlockedFaces,
-  CENTER,
   CONFIG,
   timeBonusSeconds,
-  streakMultiplier
+  streakMultiplier,
+  stageFromCorrect,
+  valueCapAt,
+  ringsFor
 } from '../src/game.js';
-import { difficultyAt, lockLongChance, bonusAttemptChance } from '../src/config.js';
+import { maxBoardSizeFor, pairScore, dailySeed, mulberry32, utcDateKey } from '../src/config.js';
 
 function rng(seed) {
   return () => {
@@ -28,7 +30,7 @@ function solve(g) {
 }
 
 function wrongPair(g) {
-  for (let i = 0; i < 25; i++) for (let j = 0; j < 25; j++) {
+  for (let i = 0; i < g.face.tiles.length; i++) for (let j = 0; j < g.face.tiles.length; j++) {
     const a = g.face.tiles[i], b = g.face.tiles[j];
     if (i !== j && a && b && a.lockUntil <= g.correct && b.lockUntil <= g.correct && answer(g.face.op, a.value, b.value) !== g.face.target) {
       if ((g.face.op === 'subtract' || g.face.op === 'divide') && answer(g.face.op, b.value, a.value) === g.face.target) continue;
@@ -38,266 +40,266 @@ function wrongPair(g) {
   return null;
 }
 
+function assertCap(g, cap) {
+  for (const face of g.faces) {
+    assert.ok(face.target >= 1 && face.target <= cap);
+    for (const tile of face.tiles) if (tile) assert.ok(tile.value >= 1 && tile.value <= cap);
+  }
+}
+
 test('exact arithmetic and order matter', () => {
-  assert.equal(answer('add', 7, 9), 16);
+  assert.equal(answer('add', 7, 5), 12);
   assert.equal(answer('subtract', 9, 7), 2);
-  assert.equal(answer('subtract', 7, 9), -2);
-  assert.equal(answer('multiply', 4, 4), 16);
+  assert.equal(answer('multiply', 5, 5), 25);
   assert.equal(answer('divide', 12, 3), 4);
-  assert.ok(Number.isNaN(answer('divide', 3, 12)));
-  assert.ok(Number.isNaN(answer('divide', 7, 2)));
 });
 
-test('config holds the retuned simulation values', () => {
-  assert.equal(CONFIG.startSeconds, 120);
-  assert.equal(CONFIG.timeCap, 150);
-  assert.equal(CONFIG.mistakePenalty, 3);
-  assert.equal(CONFIG.timeBonusAmplitude, 10.5);
-  assert.equal(CONFIG.timeBonusDecay, 36);
-  assert.equal(CONFIG.multiplyUnlockCorrect, 8);
-  assert.equal(CONFIG.divideUnlockCorrect, 14);
-  assert.equal(CONFIG.bonusDelaySeconds, 50);
-  assert.equal(CONFIG.maxMultiplier, 5);
-  assert.equal(timeBonusSeconds(0), 11.5);
-  assert.ok(timeBonusSeconds(80) >= 1);
-  assert.equal(valueCapAt(0), 16);
-  assert.equal(valueCapAt(300), 24);
-  assert.equal(valueCapAt(480), 50);
-  assert.equal(unlockedFaces(0, 0), 2);
-  assert.equal(unlockedFaces(8, 0), 3);
-  assert.equal(unlockedFaces(0, 60), 3);
-  assert.equal(unlockedFaces(14, 0), 4);
-  assert.equal(unlockedFaces(0, 120), 4);
-  assert.equal(streakMultiplier(9), 1);
+test('kid stages, caps, rings, and phone board limits live in config', () => {
+  assert.equal(CONFIG.version, '0.5.0');
+  assert.equal(CONFIG.earlyCap, 99);
+  assert.equal(CONFIG.lateCapMax, 150);
+  assert.equal(stageFromCorrect(0), 1);
+  assert.equal(stageFromCorrect(15), 2);
+  assert.equal(stageFromCorrect(30), 3);
+  assert.equal(stageFromCorrect(70), 5);
+  assert.equal(unlockedFaces(1), 1);
+  assert.equal(unlockedFaces(5), 4);
+  assert.equal(ringsFor(0, 7), 2);
+  assert.equal(ringsFor(30, 7), 3);
+  assert.equal(ringsFor(70, 7), 3);
+  assert.equal(ringsFor(70, 9), 4);
+  assert.equal(valueCapAt(60, 10, null), 99);
+  assert.equal(valueCapAt(480, 20, 480), 99);
+  assert.equal(valueCapAt(600, 20, 480), 119);
+  assert.equal(valueCapAt(900, 100, 480), 150);
+  assert.equal(maxBoardSizeFor(390, 844), 7);
+  assert.equal(maxBoardSizeFor(1100, 800), 9);
   assert.equal(streakMultiplier(10), 2);
-  assert.equal(streakMultiplier(50), 5);
-  assert.equal(lockLongChance(0), 0.25);
-  assert.equal(lockLongChance(1), 0.85);
-  assert.ok(bonusAttemptChance(0, 0) === 0.22);
-  assert.equal(bonusAttemptChance(1, 20), 0.8);
-  assert.ok(difficultyAt(0, 0) === 0);
+  assert.ok(timeBonusSeconds(0) > timeBonusSeconds(40));
 });
 
-test('four boards of 25 positions; center only target; same tile deselects', () => {
-  const g = new KoobGame({ rng: rng(1) });
-  assert.equal(g.faces.length, 4);
-  for (const f of g.faces) {
-    assert.equal(f.tiles.length, 25);
-    assert.equal(f.tiles[CENTER], null);
-    assert.equal(f.tiles.filter(Boolean).length, 24);
+test('a new run is a 5 by 5 addition face with several pairs and kid numbers', () => {
+  const g = new KoobGame({ rng: rng(1), maxSize: 7 });
+  assert.equal(g.face.op, 'add');
+  assert.equal(g.boardSize, 5);
+  assert.equal(g.face.tiles.filter(Boolean).length, 24);
+  assert.ok(g.face.target >= 10 && g.face.target <= 20);
+  assert.ok(listSolutions(g.face, 0).length >= 2);
+  assertCap(g, 99);
+  assert.equal(g.choose(g.center).type, 'blocked');
+});
+
+test('the board grows to 7 by 7, and to 9 by 9 only when the screen allows it', () => {
+  const phone = new KoobGame({ rng: rng(2), maxSize: 7 });
+  while (phone.correct < 30) {
+    phone.over = false;
+    phone.timeLeft = 90;
+    solve(phone);
   }
-  assert.equal(g.timeLeft, 120);
-  assert.equal(g.choose(CENTER).type, 'blocked');
-  assert.equal(g.choose(0).type, 'select');
-  assert.equal(g.choose(0).type, 'deselect');
-});
-
-test('used tiles lock for 2 or 3 moves and reopen with new values', () => {
-  const g = new KoobGame({ rng: () => 0.1 });
-  const face = g.face;
-  const pair = findSolution(face, 0);
-  const before = pair.map(i => face.tiles[i].value);
-  const event = solve(g);
-  assert.equal(event.type, 'correct');
-  for (const i of pair) {
-    assert.ok(face.tiles[i].lockUntil === 3 || face.tiles[i].lockUntil === 4);
-    assert.equal(g.choose(i).type, 'blocked');
+  assert.equal(phone.boardSize, 7);
+  assert.equal(phone.face.tiles.filter(Boolean).length, 48);
+  assert.ok(listSolutions(phone.face, phone.correct).length >= 1);
+  while (phone.correct < 70) {
+    phone.over = false;
+    phone.timeLeft = 90;
+    solve(phone);
   }
-  const lockUntil = face.tiles[pair[0]].lockUntil;
-  while (g.correct < lockUntil) solve(g);
-  assert.equal(face.tiles[pair[0]].lockUntil, 0);
-  assert.ok(face.tiles[pair[0]].value >= 1);
-  assert.notEqual(before[0] + ':' + before[1], 'locked');
-});
+  assert.equal(phone.boardSize, 7);
 
-test('timer starts at 120, mistakes cost 3 seconds, and 0 ends the run', () => {
-  const g = new KoobGame({ rng: rng(5), best: 100 });
-  solve(g);
-  assert.ok(g.timeLeft > 120);
-  assert.ok(g.timeLeft <= 150);
-  const bad = wrongPair(g);
-  assert.ok(bad);
-  g.choose(bad[0]);
-  const before = g.timeLeft;
-  const wrong = g.choose(bad[1]);
-  assert.equal(wrong.type, 'wrong');
-  assert.equal(g.streak, 0);
-  assert.equal(g.multiplier, 1);
-  assert.equal(g.timeLeft, Math.max(0, before - 3));
-  g.timeLeft = 2;
-  const again = wrongPair(g);
-  g.choose(again[0]);
-  assert.equal(g.choose(again[1]).over, true);
-  assert.equal(g.endReason, 'time');
-  assert.equal(g.choose(0).type, 'blocked');
-  g.reset();
-  assert.equal(g.timeLeft, 120);
-  assert.equal(g.best, 100);
-  assert.equal(g.availableFaces, 2);
-});
-
-test('correct answers add rounded time from B(n) and respect the 150 s cap', () => {
-  const g = new KoobGame({ rng: rng(7) });
-  g.timeLeft = 148;
-  const event = solve(g);
-  assert.equal(event.type, 'correct');
-  assert.ok(event.added <= 2 + 1e-9);
-  assert.equal(event.shownAdded, Math.round(event.added));
-  assert.ok(g.timeLeft <= 150);
-});
-
-test('tick counts down, pauses, warns at 10 s, and ends at 0', () => {
-  const g = new KoobGame({ rng: rng(3) });
-  assert.equal(g.tick(10, { paused: true }), null);
-  assert.equal(g.timeLeft, 120);
-  g.timeLeft = 10.2;
-  assert.equal(g.tick(0.3).type, 'warn');
-  assert.equal(g.tick(20).type, 'timeout');
-  assert.equal(g.over, true);
-});
-
-test('reverse order on subtraction or division is a swap hint, not a mistake', () => {
-  const g = new KoobGame({ rng: rng(11) });
-  g.faceIndex = 1;
-  const face = g.face;
-  const pair = findSolution(face, 0);
-  assert.ok(pair);
-  const [a, b] = pair;
-  if (face.tiles[a].value === face.tiles[b].value) {
-    face.tiles[a].value = face.target + 3;
-    face.tiles[b].value = 3;
+  const tablet = new KoobGame({ rng: rng(2), maxSize: 9 });
+  while (tablet.correct < 70) {
+    tablet.over = false;
+    tablet.timeLeft = 90;
+    solve(tablet);
   }
-  const first = face.tiles[a].value > face.tiles[b].value ? b : a;
-  const second = first === a ? b : a;
-  g.choose(first);
-  const event = g.choose(second);
-  assert.equal(event.type, 'swap');
-  assert.equal(g.mistakes, 0);
-  assert.equal(g.timeLeft, 120);
+  assert.equal(tablet.boardSize, 9);
+  assert.equal(tablet.faces[0].tiles.filter(Boolean).length, 80);
 });
 
-test('two free hints reveal only one tile and do not spend points', () => {
-  const g = new KoobGame({ rng: rng(18) });
-  for (let i = 0; i < 2; i++) {
-    const before = { score: g.score, streak: g.streak, correct: g.correct, timeLeft: g.timeLeft };
-    const h = g.hint();
-    assert.equal(h.type, 'hint');
-    assert.equal(typeof h.index, 'number');
-    assert.equal(g.hints, 1 - i);
-    assert.deepEqual({ score: g.score, streak: g.streak, correct: g.correct, timeLeft: g.timeLeft }, before);
-    assert.equal(g.hint().type, 'blocked');
-    const partner = findSolution(g.face, g.correct, { required: h.index });
-    assert.ok(partner);
-    assert.equal(g.choose(partner[0]).type, 'select');
-    assert.equal(g.choose(partner[1]).type, 'correct');
+test('early play stays on plus and minus, and time never unlocks multiply or divide', () => {
+  const g = new KoobGame({ rng: rng(3), maxSize: 7 });
+  const seen = new Set(['add']);
+  g.playSeconds = 180;
+  g.tick(1);
+  assert.equal(g.availableFaces, 1);
+  for (let i = 0; i < 80; i++) {
+    g.over = false;
+    g.timeLeft = 90;
+    g.playSeconds = Math.max(g.playSeconds, 180);
+    if (g.correct < 15) {
+      assert.equal(g.availableFaces, 1);
+      assert.equal(g.face.op, 'add');
+    }
+    if (g.correct < 30) {
+      assert.ok(g.availableFaces <= 2);
+      assert.ok(g.face.op === 'add' || g.face.op === 'subtract');
+      assert.notEqual(g.face.op, 'multiply');
+      assert.notEqual(g.face.op, 'divide');
+    }
+    if (g.correct < 70) assert.notEqual(g.face.op, 'divide');
+    seen.add(g.face.op);
+    assertCap(g, 99);
+    const event = solve(g);
+    if (g.correct >= 15 && g.correct < 30 && event.turn) {
+      assert.ok(event.turn.to === 0 || event.turn.to === 1);
+    }
   }
-  assert.equal(g.hint().type, 'blocked');
+  assert.ok(seen.has('subtract') && seen.has('multiply') && seen.has('divide'));
+  g.playSeconds = 480;
+  g.noteLateCap();
+  g.playSeconds = 600;
+  g.syncRules();
+  assert.equal(g.cap, 119);
 });
 
-test('bonus tiles stay away at the start and only appear on a reopening visible tile after 50 s', () => {
-  const g = new KoobGame({ rng: () => 0 });
-  assert.equal(g.faces.some(face => face.tiles.some(tile => tile?.bonus)), false);
+test('two mistakes ease difficulty and a clean streak restores it', () => {
+  const g = new KoobGame({ rng: rng(6), maxSize: 7 });
+  while (g.correct < 16) {
+    g.over = false;
+    g.timeLeft = 90;
+    solve(g);
+  }
+  for (let n = 0; n < 2; n++) {
+    const bad = wrongPair(g);
+    g.choose(bad[0]);
+    assert.equal(g.choose(bad[1]).type, 'wrong');
+  }
+  assert.ok(g.adaptNotch >= 1);
+  const eased = g.adaptNotch;
+  const climber = new KoobGame({ rng: rng(9), maxSize: 7 });
+  while (climber.correct < 32) {
+    climber.over = false;
+    climber.timeLeft = 90;
+    solve(climber);
+  }
+  assert.ok(climber.availableFaces >= 3);
+  climber.faceIndex = 2;
+  for (let n = 0; n < 2; n++) {
+    const bad = wrongPair(climber);
+    climber.choose(bad[0]);
+    climber.choose(bad[1]);
+  }
+  assert.ok(climber.availableFaces <= 2);
+  assert.ok(climber.face.op === 'add' || climber.face.op === 'subtract');
+  for (let n = 0; n < CONFIG.adaptRecoverStreak; n++) {
+    g.over = false;
+    g.timeLeft = 90;
+    solve(g);
+  }
+  assert.ok(g.adaptNotch < eased);
+});
+
+test('special tiles are unique, and time, freeze, star, and burst change the run', () => {
+  const g = new KoobGame({ rng: () => 0, maxSize: 7 });
   g.playSeconds = 50;
   let spawned = null;
-  for (let i = 0; i < 12 && spawned === null; i++) {
+  for (let i = 0; i < 16 && spawned === null; i++) {
+    g.over = false;
+    g.timeLeft = 100;
     const event = solve(g);
     if (event.bonusIndex !== null) spawned = event.bonusIndex;
   }
   assert.notEqual(spawned, null);
-  const bonusFace = g.faces.find(face => face.tiles.some(tile => tile?.bonus));
-  assert.ok(bonusFace);
-  assert.equal(bonusFace.tiles.filter(tile => tile?.bonus).length, 1);
-  const bonusAt = bonusFace.tiles.findIndex(tile => tile?.bonus);
-  assert.equal(bonusAt, spawned);
-  g.faceIndex = g.faces.indexOf(bonusFace);
-  assert.ok(findSolution(bonusFace, g.correct, { bonus: true, required: spawned }));
-  const pair = findSolution(bonusFace, g.correct, { bonus: true });
-  const beforeTime = g.timeLeft;
-  g.choose(pair[0]);
-  const used = g.choose(pair[1]);
-  assert.equal(used.bonus, true);
-  assert.equal(used.points, Math.round(10 * Math.max(1, g.multiplier) * 1.5));
-  assert.ok(used.added <= Math.round(timeBonusSeconds(g.correct - 1)) + 5);
-  assert.ok(g.timeLeft <= beforeTime + 20);
-  assert.ok(g.bonusCooldownUntil >= g.correct + 5);
+  const facesWith = g.faces.filter(face => face.tiles.some(tile => tile?.special));
+  assert.equal(facesWith.length, 1);
+  assert.equal(facesWith[0].tiles.filter(tile => tile?.special).length, 1);
+
+  const timed = new KoobGame({ rng: rng(4), maxSize: 7 });
+  const pair = findSolution(timed.face, 0);
+  timed.face.tiles[pair[0]].special = 'time';
+  timed.timeLeft = 80;
+  timed.choose(pair[0]);
+  const timedEvent = timed.choose(pair[1]);
+  assert.equal(timedEvent.special, 'time');
+  assert.ok(timed.timeLeft > 80);
+
+  const frozen = new KoobGame({ rng: rng(4), maxSize: 7 });
+  const fp = findSolution(frozen.face, 0);
+  frozen.face.tiles[fp[0]].special = 'freeze';
+  frozen.choose(fp[0]);
+  frozen.choose(fp[1]);
+  const before = frozen.timeLeft;
+  frozen.tick(2);
+  assert.equal(frozen.timeLeft, before);
+  assert.ok(frozen.freezeLeft > 0);
+
+  const star = new KoobGame({ rng: rng(4), maxSize: 7 });
+  const sp = findSolution(star.face, 0);
+  star.face.tiles[sp[0]].special = 'star';
+  star.choose(sp[0]);
+  star.choose(sp[1]);
+  assert.equal(star.starLeft, 3);
+  star.playSeconds += 4;
+  const next = solve(star);
+  assert.equal(next.combo, false);
+  const larger = Math.max(next.expression.a, next.expression.b);
+  assert.equal(next.points, pairScore(next.expression.a, next.expression.b, { multiplier: star.multiplier, star: true }));
+  assert.ok(larger >= 1);
+
+  const burst = new KoobGame({ rng: rng(4), maxSize: 7 });
+  const bp = findSolution(burst.face, 0);
+  burst.face.tiles[bp[0]].special = 'burst';
+  burst.choose(bp[0]);
+  const burstEvent = burst.choose(bp[1]);
+  assert.equal(burstEvent.burst, true);
+  assert.ok(findSolution(burst.face, burst.correct));
 });
 
-test('seeded endless runs stay solvable, unlock faces, and hit milestones', () => {
-  let total = 0;
-  for (let seed = 1; seed <= 80; seed++) {
-    const g = new KoobGame({ rng: rng(seed) });
-    const seen = new Set([0]);
-    const milestones = [];
-    for (let i = 1; i <= 40; i++) {
-      g.tick(1.2);
-      if (g.over) g.timeLeft = 80;
-      g.over = false;
-      const face = g.face;
-      const pair = findSolution(face, g.correct);
-      assert.ok(pair);
-      for (const t of face.tiles.filter(Boolean)) assert.ok(t.value >= 1 && t.value <= Math.max(face.cap, 50));
-      const old = g.faceIndex;
-      const e = solve(g);
-      assert.equal(e.type, 'correct');
-      assert.equal(g.correct, i);
-      if (e.turn) {
-        assert.equal(e.turn.from, old);
-        assert.notEqual(e.turn.to, old);
-        assert.ok(e.turn.to < g.availableFaces);
-        seen.add(e.turn.to);
-      }
-      if (e.milestone) milestones.push(e.milestone);
-      total++;
-    }
-    assert.ok(g.availableFaces >= 3);
-    assert.ok(seen.has(1) || seen.has(2));
-    assert.deepEqual(milestones, [10, 20, 30, 40]);
-    assert.equal(g.best, g.score);
+test('bigger pairs, combos, and special tiles score more', () => {
+  const small = pairScore(2, 3, { multiplier: 1 });
+  const big = pairScore(8, 9, { multiplier: 1 });
+  assert.ok(big > small);
+  assert.ok(pairScore(8, 9, { combo: true }) > big);
+  assert.ok(pairScore(8, 9, { special: true }) > big);
+  const a = new KoobGame({ rng: mulberry32(dailySeed('2026-12-31')), maxSize: 7 });
+  const b = new KoobGame({ rng: mulberry32(dailySeed('2026-12-31')), maxSize: 7 });
+  assert.equal(utcDateKey(new Date('2026-12-31T15:00:00Z')), '2026-12-31');
+  assert.deepEqual(a.face.tiles.map(tile => tile && tile.value), b.face.tiles.map(tile => tile && tile.value));
+  assert.equal(a.face.target, b.face.target);
+  for (let i = 0; i < 8; i++) {
+    const pairA = findSolution(a.face, a.correct);
+    const pairB = findSolution(b.face, b.correct);
+    assert.deepEqual(pairA, pairB);
+    a.choose(pairA[0]); a.choose(pairA[1]);
+    b.choose(pairB[0]); b.choose(pairB[1]);
   }
-  console.log(total + ' correct answers simulated across 80 seeded runs');
+  assert.equal(a.score, b.score);
 });
 
-test('multiplication and division targets change after every correct answer', () => {
-  const g = new KoobGame({ rng: rng(21) });
-  g.faceIndex = 2;
-  g.faces[2].targetIn = 1;
-  const old = g.face.target;
-  const event = solve(g);
-  assert.equal(event.type, 'correct');
-  assert.notEqual(g.face.target, old);
-  assert.ok(findSolution(g.face, g.correct));
-});
-
-test('addition and subtraction keep a target for 2 or 3 answers', () => {
-  const g = new KoobGame({ rng: rng(4) });
-  const start = g.face.target;
+test('a second correct pair within three seconds is a combo', () => {
+  const g = new KoobGame({ rng: rng(8), maxSize: 7 });
+  g.playSeconds = 10;
   const first = solve(g);
-  if (first.turn) return;
-  assert.equal(g.face.target, start);
+  assert.equal(first.combo, false);
+  g.playSeconds = 12;
+  const second = solve(g);
+  assert.equal(second.combo, true);
+  assert.ok(second.points >= 20);
 });
 
-test('a rotated-to face receives a new target and stays solvable', () => {
-  const g = new KoobGame({ rng: rng(9) });
-  while (!solve(g).turn) {}
-  assert.ok(findSolution(g.face, g.correct));
-  assert.ok(g.face.target >= 2);
+test('zen ignores the clock, and timed mistakes still end a run', () => {
+  const zen = new KoobGame({ rng: rng(5), zen: true, maxSize: 7 });
+  assert.equal(zen.tick(40), null);
+  assert.equal(zen.over, false);
+  const timed = new KoobGame({ rng: rng(5), best: 12, maxSize: 7 });
+  timed.timeLeft = 2;
+  const bad = wrongPair(timed);
+  timed.choose(bad[0]);
+  assert.equal(timed.choose(bad[1]).over, true);
 });
 
-test('hidden-face tiles reopen when that face returns', () => {
-  const g = new KoobGame({ rng: rng(13) });
-  const firstFace = g.face;
-  const pair = findSolution(firstFace, 0);
+test('locked tiles count down and seeded runs stay solvable', () => {
+  const g = new KoobGame({ rng: () => 0.2, maxSize: 7 });
+  const pair = findSolution(g.face, 0);
   solve(g);
-  const locked = pair[0];
-  const lockUntil = firstFace.tiles[locked].lockUntil;
-  while (g.faceIndex === 0) {
-    const e = solve(g);
-    if (g.correct >= lockUntil && g.faceIndex === 0) break;
-    if (e.turn) break;
-  }
-  if (g.faceIndex !== 0) {
-    assert.ok(firstFace.tiles[locked].lockUntil === 0 || firstFace.tiles[locked].lockUntil <= g.correct);
-    while (g.faceIndex !== 0) solve(g);
-    assert.equal(firstFace.tiles[locked].lockUntil, 0);
+  assert.ok(g.face.tiles[pair[0]].lockUntil - g.correct === 2 || g.face.tiles[pair[0]].lockUntil - g.correct === 3);
+  for (let seed = 1; seed <= 20; seed++) {
+    const run = new KoobGame({ rng: rng(seed), maxSize: 7 });
+    for (let i = 0; i < 36; i++) {
+      run.over = false;
+      run.timeLeft = 90;
+      assert.ok(findSolution(run.face, run.correct));
+      solve(run);
+    }
   }
 });

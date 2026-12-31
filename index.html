@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#f4efe6">
   <meta name="description" content="Koob — a calm arithmetic puzzle on a rotating cube. Add, subtract, multiply, and divide to beat your best.">
-  <title>KOOB v0.4.0</title>
-  <link rel="stylesheet" href="./src/style.css?v=0.4.0">
+  <title>KOOB v0.5.0</title>
+  <link rel="stylesheet" href="./src/style.css?v=0.5.0">
 </head>
 <body>
   <main class="shell">
@@ -22,8 +22,13 @@
     </header>
 
     <section class="timer-block" aria-label="Time remaining">
+      <div class="mode-row" role="group" aria-label="Play mode">
+        <button id="mode-timed" class="mode-button" type="button" aria-pressed="true">Timed</button>
+        <button id="mode-zen" class="mode-button" type="button" aria-pressed="false">Zen</button>
+        <button id="mode-daily" class="mode-button" type="button" aria-pressed="false">Daily</button>
+      </div>
       <div class="timer-row">
-        <strong id="timer">2:00</strong>
+        <strong id="timer">1:52</strong>
         <span id="time-delta" class="time-delta" aria-live="polite"></span>
       </div>
       <div class="timer-track" aria-hidden="true"><i id="timer-fill"></i></div>
@@ -60,7 +65,8 @@
     <div class="dock">
       <button id="hint" class="hint-button" type="button">Hint <b id="hint-count">2</b></button>
       <div class="quiet-tools">
-        <button id="help" class="text-button" type="button">Help</button>
+        <button id="new-game" class="text-button" type="button">New game</button>
+        <button id="help" class="how-button" type="button">? How to play</button>
         <button id="sound-toggle" class="text-button" type="button" aria-pressed="true">Sound on</button>
         <button id="haptic-toggle" class="text-button" type="button" aria-pressed="true">Vibration on</button>
       </div>
@@ -70,23 +76,55 @@
   <div id="board-cover" class="board-cover" hidden></div>
 
   <dialog id="intro" class="dialog intro-dialog">
-    <h2>Four faces, four colors</h2>
-    <p>Each side of the cube is a different operation. The color and the big center sign tell you which one you are on.</p>
-    <ul class="intro-ops">
-      <li class="op-add"><b>+</b><span>Add · green</span></li>
-      <li class="op-subtract"><b>−</b><span>Subtract · blue</span></li>
-      <li class="op-multiply"><b>×</b><span>Multiply · orange</span></li>
-      <li class="op-divide"><b>÷</b><span>Divide · purple</span></li>
-    </ul>
-    <button class="primary" id="close-intro" type="button">Let’s play</button>
+    <div class="slide" data-slide="0">
+      <div class="cartoon cartoon-pair" aria-hidden="true">
+        <div class="mini-face">
+          <span class="mini-tile tap-a">7</span>
+          <span class="mini-target"><b>+</b><strong>12</strong></span>
+          <span class="mini-tile tap-b">5</span>
+        </div>
+        <span class="mini-bonus">+ time</span>
+        <svg class="hand" viewBox="0 0 64 64"><path d="M28 8c0-3 4-3 4 0v18l3-8c1-3 5-2 4 1l-2 9 4-6c2-3 5-1 4 2l-4 10c-2 6-6 10-12 10h-4c-6 0-10-4-11-9l-3-10c-1-3 3-5 5-2l3 5V18c0-3 4-3 4 0v10" fill="#f3d2b3" stroke="#8a5a3a" stroke-width="2" stroke-linejoin="round"/></svg>
+      </div>
+      <p class="slide-copy">Tap two tiles that make the number in the middle.</p>
+    </div>
+    <div class="slide" data-slide="1" hidden>
+      <div class="cartoon cartoon-lock" aria-hidden="true">
+        <div class="mini-face wide">
+          <span class="mini-tile used">8</span>
+          <span class="mini-tile wrong">4</span>
+          <span class="mini-tile fresh">9</span>
+        </div>
+        <span class="mini-penalty">−4 s</span>
+        <svg class="hand" viewBox="0 0 64 64"><path d="M28 8c0-3 4-3 4 0v18l3-8c1-3 5-2 4 1l-2 9 4-6c2-3 5-1 4 2l-4 10c-2 6-6 10-12 10h-4c-6 0-10-4-11-9l-3-10c-1-3 3-5 5-2l3 5V18c0-3 4-3 4 0v10" fill="#f3d2b3" stroke="#8a5a3a" stroke-width="2" stroke-linejoin="round"/></svg>
+      </div>
+      <p class="slide-copy">Used tiles rest, then come back. A wrong pair costs a few seconds.</p>
+    </div>
+    <div class="slide" data-slide="2" hidden>
+      <div class="cartoon cartoon-turn" aria-hidden="true">
+        <div class="mini-cube">
+          <span class="mini-side add">+</span>
+          <span class="mini-side sub">−</span>
+          <span class="mini-side mul">×</span>
+          <span class="mini-side div">÷</span>
+        </div>
+        <div class="mini-timer"><i></i></div>
+        <span class="mini-best">Best</span>
+        <svg class="hand" viewBox="0 0 64 64"><path d="M28 8c0-3 4-3 4 0v18l3-8c1-3 5-2 4 1l-2 9 4-6c2-3 5-1 4 2l-4 10c-2 6-6 10-12 10h-4c-6 0-10-4-11-9l-3-10c-1-3 3-5 5-2l3 5V18c0-3 4-3 4 0v10" fill="#f3d2b3" stroke="#8a5a3a" stroke-width="2" stroke-linejoin="round"/></svg>
+      </div>
+      <p class="slide-copy">A finished face turns the cube to a new color. Beat your best.</p>
+    </div>
+    <div class="dots" id="intro-dots" aria-hidden="true"><i class="on"></i><i></i><i></i></div>
+    <button class="primary" id="intro-next" type="button">Next</button>
+    <button class="skip-button" id="skip-intro" type="button">Skip</button>
   </dialog>
 
   <dialog id="rules" class="dialog">
     <h2>How to play</h2>
     <p>Tap two numbers that make the center target. Subtraction and division use the order you tap. If the pair is right but reversed, swap the order — that is not a mistake.</p>
-    <p>The clock starts at 2:00. Correct answers add time. A mistake costs 3 seconds. At 0 the run ends. Every 10 correct answers gives +5 seconds and raises the streak multiplier, up to ×5.</p>
-    <p>Used tiles turn grey and rest, then come back with new numbers. After a little while a gold +50% tile can appear on a reopening tile. Two hints each show one useful tile. Opening Help hides the board and pauses the clock.</p>
-    <button class="quiet-button" id="show-intro" type="button">See the four colors</button>
+    <p>Timed mode starts with a clock. Correct answers add time. A mistake costs a few seconds. At 0 the run ends. Zen mode has no clock. Daily gives everyone the same cube for the date. Bigger pairs, combos, and special tiles score more. Every 10 correct answers raises the streak multiplier, up to ×5.</p>
+    <p>The cube starts as a 5×5 face and grows a ring as you go. Early numbers stay at 99 or less. Used tiles turn grey and show how many moves until they return. Rare special tiles add time, freeze the clock, double points, or refresh the face. Opening Help hides the board and pauses the clock.</p>
+    <button class="quiet-button" id="show-intro" type="button">Watch the slides</button>
     <button class="primary" id="close-rules" type="button">Back to Koob</button>
   </dialog>
 
@@ -95,10 +133,13 @@
     <p class="end-label">Score</p>
     <strong id="end-score">0</strong>
     <p class="end-best">Best <b id="end-best">0</b></p>
+    <p class="end-stats">Best streak <b id="end-streak">0</b> · Bonuses <b id="end-bonus">0</b></p>
     <p id="end-note" class="end-note"></p>
     <button class="primary play-again" id="again" type="button">Play again</button>
+    <button class="skip-button" id="share" type="button">Share</button>
   </dialog>
+  <div id="combo-pop" class="combo-pop" hidden></div>
 
-  <script type="module" src="./src/main.js?v=0.4.0"></script>
+  <script type="module" src="./src/main.js?v=0.5.0"></script>
 </body>
 </html>
