@@ -1,5 +1,5 @@
-import {KoobGame,OPERATIONS,CENTER,MAX_MISTAKES} from './game.js';
-import {createSpace,createEffects} from './effects.js';
+import {KoobGame,OPERATIONS,CENTER,MAX_MISTAKES} from './game.js?v=0.2.1';
+import {createSpace,createEffects} from './effects.js?v=0.2.1';
 
 const $=id=>document.getElementById(id);
 const bestKey='koob.personalBest.v1';

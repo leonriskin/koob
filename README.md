@@ -1,6 +1,6 @@
 # KOOB
 
-An original endless arithmetic puzzle played across the four rotating sides of a metallic cube suspended in space. Inspired by the owner's own Buzzagon prototype. Version 0.2.0 — bonus tiles, hints, idle reshuffle and tactile visual feedback.
+An original endless arithmetic puzzle played across the four rotating sides of a metallic cube suspended in space. Inspired by the owner's own Buzzagon prototype. Version 0.2.1 — bonus tiles, hints, idle reshuffle and tactile visual feedback.
 
 ## Run locally
 
@@ -19,7 +19,7 @@ npm test       # deterministic rule/progression tests
 npm run build  # generates dist/ with a deployable static site
 ```
 
-The root is also directly compatible with a static web host such as GitHub Pages (enable Pages from the repository's main branch, root directory). The repository owner must enable hosting separately.
+The root is also directly compatible with a static web host such as GitHub Pages (enable Pages from the repository's main branch, root directory). The repository owner must enable hosting separately. For each release, update the package version and the version query strings on the stylesheet, entry module and its imported runtime modules. This prevents browsers from mixing cached assets from different releases.
 
 ## How to play
 
