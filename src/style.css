@@ -65,3 +65,67 @@ footer{display:flex;justify-content:space-between;align-items:center;gap:10px;bo
 @keyframes reactor-heat{0%,100%{box-shadow:inset 0 0 12px #ff8d3c52,0 0 5px #ff552e80}50%{box-shadow:inset 0 0 22px #ff9d5c99,0 0 15px #ff5b35b0}}
 @media(max-width:620px){.reactor-status{min-height:22px;font-size:10px;padding:3px 7px}.reactor-status strong{font-size:12px}.tile .reactor-tile-status{bottom:3px;left:3px}.tile.burned .reactor-tile-status{left:50%}}
 @media(prefers-reduced-motion:reduce){.tile.overheating{animation:none}.reactor-status.warning::before{transition:none}}
+
+/* Portrait phones: the active face is almost front-on and occupies the
+   largest safe touch area. Reserve space for the HUD and feedback instead
+   of sizing only from the viewport height. Very short screens may scroll
+   a little rather than shrinking the five-by-five touch grid too far. */
+.face-chip .face-short{display:none}
+@media (orientation:portrait) and (max-width:760px){
+  :root{
+    --side-pad:max(8px,env(safe-area-inset-left),env(safe-area-inset-right));
+    --top-pad:max(8px,env(safe-area-inset-top));
+    --bottom-pad:max(8px,env(safe-area-inset-bottom));
+    --cube-size:clamp(232px,min(calc((100vw - 2 * var(--side-pad))/1.18),calc((100dvh - 270px - var(--top-pad) - var(--bottom-pad))/1.18)),500px);
+  }
+  .shell{padding:var(--top-pad) var(--side-pad) var(--bottom-pad);gap:6px;min-height:100dvh;max-width:600px}
+  .mast{min-height:44px;gap:5px}
+  .brand{gap:5px;min-width:0}
+  .brand h1{font-size:clamp(21px,6vw,29px);letter-spacing:.13em}
+  .brand-mark{font-size:24px}
+  .mast-actions{gap:5px}
+  .hint-button,.quiet-button{min-height:44px;padding:6px 9px;font-size:12px}
+  .hud{grid-template-columns:1.14fr 1.14fr 1fr 1fr;border-radius:8px}
+  .stat{padding:6px 7px;min-height:46px}
+  .stat>span{font-size:9px;letter-spacing:.06em}
+  .stat>strong{font-size:clamp(19px,5.3vw,25px);line-height:1.12;letter-spacing:0}
+  .streak-stat small{right:5px;bottom:7px;font-size:10px}
+  .lives{gap:4px;padding:6px 0 2px}
+  .lives i{width:14px;height:11px}
+  .arena{gap:4px;justify-content:center;min-width:0}
+  .operation-bar{min-height:45px;gap:6px;padding:4px 0}
+  .operation{gap:7px}
+  .operation>span{width:33px;height:33px;font-size:25px}
+  .operation h2{font-size:16px;margin-bottom:3px}
+  .operation p{font-size:11px;line-height:1.15;max-width:unset}
+  .phase{min-width:72px}
+  .phase>span{font-size:8px;letter-spacing:.04em}
+  .phase-dots{gap:3px;margin-top:5px}
+  .phase-dots i{width:7px;height:4px}
+  .reactor-status{min-height:24px;flex-shrink:0;padding:4px 7px;font-size:9px;letter-spacing:.04em}
+  .reactor-status strong{font-size:13px;line-height:1}
+  .stage{height:calc(var(--cube-size)*1.18);flex:none;overflow:clip}
+  .perspective{perspective:calc(var(--cube-size)*7);perspective-origin:50% 50%}
+  .tilt{transform:rotateX(-4deg) rotateY(-5deg)}
+  .face{padding:5px;gap:3px;border-radius:5px}
+  .tile,.target{font-size:clamp(21px,calc(var(--cube-size)*.079),36px);border-radius:4px}
+  .target{font-size:clamp(23px,calc(var(--cube-size)*.091),42px)}
+  .target::after{font-size:clamp(6px,calc(var(--cube-size)*.019),9px)}
+  .tile .bonus-mark,.tile .lock-count{font-size:clamp(8px,calc(var(--cube-size)*.026),12px)}
+  .tile .reactor-tile-status{font-size:8px}
+  .orbit{opacity:.5}
+  .cube-shadow{filter:blur(12px);bottom:0}
+  .readout{min-height:52px;height:auto;flex-direction:column;gap:3px;padding:5px 8px;text-align:center;justify-content:center;flex-shrink:0}
+  .readout #expression{font-size:19px;line-height:1.15}
+  .readout #feedback{font-size:11px;line-height:1.2;overflow-wrap:anywhere}
+  .face-map{gap:4px;margin:2px 0 0}
+  .face-chip{flex:1;min-width:0;padding:4px;gap:4px;font-size:11px}
+  .face-chip b{font-size:15px}
+  .face-chip .face-full{display:none}
+  .face-chip .face-short{display:inline}
+  .face-chip.locked::after{content:none}
+  footer{padding:2px 0 0;gap:4px;flex-wrap:nowrap;font-size:11px}
+  footer span:nth-of-type(2){display:none}
+  footer .text-button{min-height:36px;white-space:nowrap;padding:6px 5px}
+  .dialog{padding:19px;max-height:calc(100dvh - 2 * var(--top-pad) - 12px);overflow:auto}
+}

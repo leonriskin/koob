@@ -1,6 +1,6 @@
 # KOOB
 
-An original endless arithmetic puzzle played across the four rotating sides of a metallic cube suspended in space. Inspired by the owner's own Buzzagon prototype. Version 0.3.1 — changing multiplication/division targets and multiple distinct solutions.
+An original endless arithmetic puzzle played across the four rotating sides of a metallic cube suspended in space. Inspired by the owner's own Buzzagon prototype. Version 0.3.2 — changing multiplication/division targets, multiple distinct solutions, and a compact portrait layout.
 
 ## Run locally
 
@@ -32,7 +32,7 @@ The root is also directly compatible with a static web host such as GitHub Pages
 - Three gold bonus-number tiles per active face; using at least one on a correct pair doubles the earned points once. Bonus tiles replenish among available numbers.
 - Two free hints per run reveal a valid ordered pair (prefer a bonus pair). A hint does not solve for you or cost points/lives; it does not reset the reactor clock; while overheating, the hint necessarily includes the hot number.
 - The center target is consistently pink, all four faces have distinct metallic tints, and used tiles become recessed. Correct pairs send energy to the target with a segmented halo and points burst.
-- Responsive touch/mouse/keyboard input, no network or account requirement at runtime, reduced-motion support.
+- Responsive touch/mouse/keyboard input, safe-area-aware portrait layout with large near-front-facing tiles, no network or account requirement at runtime, reduced-motion support. A developer-only viewport check is at tests/mobile-preview.html.
 
 ## Architecture
 

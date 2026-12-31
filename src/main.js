@@ -1,5 +1,5 @@
-import {KoobGame,OPERATIONS,CENTER,MAX_MISTAKES,OVERLOAD_SECONDS} from './game.js?v=0.3.1';
-import {createSpace,createEffects} from './effects.js?v=0.3.1';
+import {KoobGame,OPERATIONS,CENTER,MAX_MISTAKES,OVERLOAD_SECONDS} from './game.js?v=0.3.2';
+import {createSpace,createEffects} from './effects.js?v=0.3.2';
 
 const $=id=>document.getElementById(id);
 const bestKey='koob.personalBest.v1';
@@ -80,7 +80,7 @@ function renderOperation(){
   // A visible count never imposes a timer. Filled segments are remaining answers.
   for(let i=0;i<game.remaining;i++){const e=document.createElement('i');e.className='done';dots.append(e);}
   const map=$('face-map');map.replaceChildren();
-  OPERATIONS.forEach((op,i)=>{const e=document.createElement('span');e.className='face-chip'+(i===displayed?' active':'')+(i>=game.availableFaces?' locked':'');e.style.setProperty('--chip',op.color);const b=document.createElement('b');b.textContent=op.sign;e.append(b,document.createTextNode(op.title));e.setAttribute('aria-label',op.title+(i>=game.availableFaces?' locked':i===displayed?' active':' unlocked'));map.append(e);});
+  OPERATIONS.forEach((op,i)=>{const e=document.createElement('span');e.className='face-chip'+(i===displayed?' active':'')+(i>=game.availableFaces?' locked':'');e.style.setProperty('--chip',op.color);const b=document.createElement('b');b.textContent=op.sign;const full=document.createElement('span');full.className='face-full';full.textContent=op.title;const short=document.createElement('span');short.className='face-short';short.textContent=['Add','Sub','Mult','Div'][i];short.setAttribute('aria-hidden','true');e.append(b,full,short);e.setAttribute('aria-label',op.title+(i>=game.availableFaces?' locked':i===displayed?' active':' unlocked'));map.append(e);});
 }
 function renderReactor(){
   const warning=$('reactor-status');
