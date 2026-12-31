@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {KoobGame,answer,findSolution,valueCap,unlockedFaces,CENTER,CONFIG,OVERLOAD_SECONDS} from '../src/game.js';
+import {KoobGame,answer,findSolution,valueCap,unlockedFaces,CENTER,CONFIG,OVERLOAD_SECONDS,pairsFor} from '../src/game.js';
 function rng(seed){return()=>{seed=(Math.imul(1664525,seed)+1013904223)>>>0;return seed/4294967296;};}
 function solve(g){const pair=findSolution(g.face,g.correct);assert.ok(pair,'every active face has a solution');assert.equal(g.choose(pair[0]).type,'select');return g.choose(pair[1]);}
 test('exact arithmetic and order matter',()=>{
@@ -144,4 +144,65 @@ test('wrong attempts and hints cannot delay or escape the reactor warning',()=>{
   g.hint();assert.equal(g.advanceIdle(1).type,'overload');
   assert.equal(g.hinted,null);g.advanceIdle(4);const h=g.hint();assert.equal(h.type,'hint');assert.equal(g.overload.remaining,6);
   assert.equal(g.advanceIdle(6).type,'burnout');
+});
+
+function equations(face,move){
+  const usable=face.tiles.filter(t=>t&&!t.burned&&t.lockUntil<=move);
+  const result=new Set();
+  for(let i=0;i<usable.length;i++)for(let j=0;j<usable.length;j++){
+    if(i===j)continue;
+    const a=usable[i].value,b=usable[j].value;
+    if(answer(face.op,a,b)===face.target)result.add(face.op==='multiply'?[Math.min(a,b),Math.max(a,b)].join(':'):[a,b].join(':'));
+  }
+  return result;
+}
+function assertDynamicOptions(face,move){
+  const pairs=equations(face,move);
+  assert.ok(pairs.size>=2,face.op+' '+face.target+' only has '+[...pairs]);
+  const identity=face.op==='multiply'?'1:'+face.target:face.target+':1';
+  assert.ok(pairs.has(identity),'missing identity '+identity);
+  const free=face.tiles.filter(t=>t&&!t.burned&&t.lockUntil<=move).length;
+  const possible=new Set(pairsFor(face.op,face.target,face.cap).map(([a,b])=>face.op==='multiply'?[Math.min(a,b),Math.max(a,b)].join(':'):[a,b].join(':')));
+  assert.ok(pairs.size>=Math.min(3,possible.size,Math.floor(free/2)));
+}
+test('15 has both 3×5 and 1×15; division includes ÷1 and other exact equations',()=>{
+  const g=new KoobGame({rng:()=>.8});
+  const m=g.faces[2];assert.equal(m.target,15);
+  assert.ok(equations(m,0).has('3:5'));
+  assert.ok(equations(m,0).has('1:15'));
+  assertDynamicOptions(m,0);assertDynamicOptions(g.faces[3],0);
+});
+test('multiplication and division targets change after every correct answer, with distinct options and frozen sockets preserved',()=>{
+  let changed=0;
+  for(let seed=1;seed<=100;seed++){
+    const g=new KoobGame({rng:rng(seed)});
+    for(let step=0;step<130;step++){
+      const face=g.face,old=face.target,dynamic=['multiply','divide'].includes(face.op);
+      const locked=face.tiles.map((t,i)=>t?.lockUntil>g.correct+1?[i,{...t}]:null).filter(Boolean);
+      if(dynamic)assertDynamicOptions(face,g.correct);
+      const pair=findSolution(face,g.correct);
+      const vals=pair.map(i=>face.tiles[i].value);
+      const e=solve(g);
+      assert.equal(e.expression.target,old);
+      if(dynamic){
+        assert.notEqual(face.target,old);assert.equal(e.newTarget,face.target);assertDynamicOptions(face,g.correct);
+        pair.forEach((i,j)=>{assert.equal(face.tiles[i].value,vals[j]);assert.equal(face.tiles[i].lockUntil,g.correct+3);});
+        locked.forEach(([i,t])=>assert.deepEqual(face.tiles[i],t));
+        changed++;
+      }else assert.equal(face.target,old);
+      if(e.turn&&['multiply','divide'].includes(g.face.op))assertDynamicOptions(g.face,g.correct);
+    }
+  }
+  assert.ok(changed>4000);console.log(changed+' multiplication/division target changes with multiple usable equations');
+});
+test('wrong equations and overload warnings do not change multiplication/division targets',()=>{
+  const g=new KoobGame({rng:rng(88)});
+  for(const f of [2,3]){
+    g.faceIndex=f;const face=g.face,old=face.target;
+    let wrong;for(let i=0;i<25;i++)for(let j=0;j<25;j++)if(i!==j&&face.tiles[i]&&face.tiles[j]&&answer(face.op,face.tiles[i].value,face.tiles[j].value)!==old)wrong=[i,j];
+    g.choose(wrong[0]);assert.equal(g.choose(wrong[1]).type,'wrong');assert.equal(face.target,old);
+    g.advanceIdle(20);assert.ok(g.overload);assert.equal(face.target,old);
+    const good=findSolution(face,g.correct,{required:g.overload.index});g.choose(good[0]);assert.equal(g.choose(good[1]).type,'correct');
+    assert.notEqual(face.target,old);
+  }
 });

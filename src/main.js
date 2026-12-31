@@ -1,5 +1,5 @@
-import {KoobGame,OPERATIONS,CENTER,MAX_MISTAKES,OVERLOAD_SECONDS} from './game.js?v=0.3.0';
-import {createSpace,createEffects} from './effects.js?v=0.3.0';
+import {KoobGame,OPERATIONS,CENTER,MAX_MISTAKES,OVERLOAD_SECONDS} from './game.js?v=0.3.1';
+import {createSpace,createEffects} from './effects.js?v=0.3.1';
 
 const $=id=>document.getElementById(id);
 const bestKey='koob.personalBest.v1';
@@ -9,7 +9,7 @@ const game=new KoobGame({best:readBest()});
 const cube=$('cube'),stage=$('stage'),rules=$('rules'),end=$('end');
 const effect=createEffects($('effects'));createSpace($('space'));
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
-const captions=['Find two numbers that add to the target.','First number minus second equals the target.','Find two factors that multiply to the target.','First number divided by second equals the target.'];
+const captions=['Find two numbers that add to the target.','First number minus second equals the target.','Multiply two numbers. Target changes after each correct answer.','Divide first by second. Target changes after each correct answer.'];
 const panels=[...cube.querySelectorAll('[data-face]')];
 let displayed=0,angle=0,busy=false,epoch=0,timers=[];
 let lastFocus=null;
@@ -119,7 +119,7 @@ function choose(index){
   saveBest();renderHUD();renderFaces();renderReactor();
   els.forEach(el=>pulse(el,'hit'));pulse(panel.children[CENTER],'pulse');
   event.changes.forEach(i=>pulse(panel.children[i],'refresh'));
-  feedback(expr,'+'+event.points+' points'+(event.bonus?' · ×2 bonus':'')+(event.cooled?' · reactor cooled':'')+(event.recovered.length?' · '+event.recovered.length+' restored':''),'correct');
+  feedback(expr,'+'+event.points+' points'+(event.bonus?' · ×2 bonus':'')+(event.cooled?' · reactor cooled':'')+(event.recovered.length?' · '+event.recovered.length+' restored':'')+(event.newTarget!==null&&!event.turn?' · new target '+event.newTarget:''),'correct');
   effect.reward(pts,midpoint(panel.children[CENTER]),event.bonus?'#ffd06d':OPERATIONS[f].color,event.points,event.bonus);
   if(event.milestone){flashStreak(event.milestone);effect.burst([midpoint(panel.children[CENTER])],'#9cf5ff',true);}
   if(event.over&&!event.turn){busy=true;renderFaces();renderHUD();later(showEnd,520);return;}

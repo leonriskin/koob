@@ -29,24 +29,23 @@ export function answer(op, a, b) {
 export function pairsFor(op, target, cap) {
   const result = [];
   for (let a = 1; a <= cap; a++) for (let b = 1; b <= cap; b++) {
-    if (op === 'multiply' && (a === 1 || b === 1)) continue;
-    if (op === 'divide' && b === 1) continue;
     if (answer(op, a, b) === target) result.push([a, b]);
   }
   return result;
 }
-function targetFor(op, cap, rng) {
+function dynamicTarget(op){return op==='multiply'||op==='divide';}
+function targetFor(op, cap, rng, previous=null) {
   if (op === 'add') return cap;
   if (op === 'subtract') return int(rng, 3, Math.min(10, cap - 4));
   if (op === 'multiply') {
     const candidates = [6,8,9,10,12,14,15,16,18,20,21,24].filter(n => n <= cap);
-    return pick(rng, candidates);
+    return pick(rng, candidates.filter(n=>n!==previous));
   }
-  return int(rng, 2, Math.min(6, Math.floor(cap / 3)));
+  const candidates=Array.from({length:Math.min(6,Math.floor(cap/3))-1},(_,i)=>i+2);
+  return pick(rng,candidates.filter(n=>n!==previous));
 }
 function randomValue(face, rng) {
   const max = face.cap;
-  if (face.op === 'multiply') return int(rng, 2, Math.min(12, max));
   return int(rng, 1, max);
 }
 function usable(tile, move) { return tile && !tile.burned && tile.lockUntil <= move; }
@@ -71,6 +70,49 @@ function plantPair(face, move, rng, indices) {
   const [i,j]=shuffle([...free],rng);
   face.tiles[i].value=pair[0]; face.tiles[j].value=pair[1]; return [i,j];
 }
+// Multiplication and division must offer genuine different equations, not
+// just the same factors in reverse order. Reserve a separate pair of usable
+// sockets for the identity equation (n×1 or n÷1) and at least one nontrivial
+// equation. When there is space, also seed a third distinct equation.
+// Existing matching numbers are reused, so only missing values change.
+function ensureDynamicPairs(face,move,rng){
+  const free=face.tiles.flatMap((t,i)=>usable(t,move)?[i]:[]);
+  if(free.length<2)return [];
+  const identity=face.op==='multiply'?[1,face.target]:[face.target,1];
+  const choices=pairsFor(face.op,face.target,face.cap).filter(([a,b])=>
+    face.op==='multiply'?a>1&&b>1&&a<=b:b>1);
+  const reserved=new Set(),changed=[];
+  const pool=()=>free.filter(i=>!reserved.has(i));
+  function place([a,b]){
+    const available=pool();
+    if(available.length<2)return;
+    const matchingA=available.find(i=>face.tiles[i].value===a);
+    const matchingB=available.find(i=>i!==matchingA&&face.tiles[i].value===b);
+    // Preserve an existing matching operand when choosing the other socket.
+    const i=matchingA??pick(rng,available.filter(i=>i!==matchingB));
+    const j=matchingB??pick(rng,available.filter(j=>j!==i));
+    reserved.add(i);reserved.add(j);
+    for(const [k,v] of [[i,a],[j,b]])if(face.tiles[k].value!==v){face.tiles[k].value=v;changed.push(k);}
+  }
+  function existingCount([a,b]){
+    const available=pool();
+    const i=available.find(i=>face.tiles[i].value===a);
+    return Number(i!==undefined)+Number(available.some(j=>j!==i&&face.tiles[j].value===b));
+  }
+  function takeNontrivial(){
+    if(!choices.length)return;
+    const rank=Math.max(...choices.map(existingCount));
+    const option=pick(rng,choices.filter(pair=>existingCount(pair)===rank));
+    choices.splice(choices.indexOf(option),1);place(option);
+  }
+  // Four slots are enough for identity + a different equation in all cases.
+  // With only two/three available sockets, preserve a nontrivial solution.
+  if(free.length>=4)place(identity);
+  takeNontrivial();
+  if(reserved.size===0)place(identity);
+  if(pool().length>=2)takeNontrivial();
+  return changed;
+}
 // Keep three bonus tiles among the active numbers, with at least one usable bonus pair.
 function ensureBonuses(face, move, rng) {
   const free=face.tiles.flatMap((t,i)=>usable(t,move)?[i]:[]);
@@ -91,7 +133,8 @@ function makeFace(op, cap, rng) {
   for(const tile of face.tiles) if(tile) tile.value=randomValue(face,rng);
   // Seed several distinct-position solutions while keeping distractors.
   const slots=shuffle(face.tiles.flatMap((t,i)=>t?[i]:[]),rng);
-  for(let i=0;i<10;i+=2) plantPair(face,0,rng,slots.slice(i,i+2));
+  if(dynamicTarget(op))ensureDynamicPairs(face,0,rng);
+  else for(let i=0;i<10;i+=2) plantPair(face,0,rng,slots.slice(i,i+2));
   ensureBonuses(face,0,rng);
   return face;
 }
@@ -152,9 +195,12 @@ export class KoobGame {
     }
     let repair=[];
     const free=face.tiles.flatMap((t,i)=>usable(t,this.correct)?[i]:[]);
-    if(!findSolution(face,this.correct,{nontrivial:true})&&free.length>=2) repair=plantPair(face,this.correct,this.rng,free);
+    if(dynamicTarget(face.op)){
+      face.target=targetFor(face.op,face.cap,this.rng,expression.target);
+      repair=ensureDynamicPairs(face,this.correct,this.rng);
+    }else if(!findSolution(face,this.correct,{nontrivial:true})&&free.length>=2) repair=plantPair(face,this.correct,this.rng,free);
     ensureBonuses(face,this.correct,this.rng);
-    const event={type:'correct',indices:[first,second],expression,points,bonus,cooled,recovered,milestone:this.streak%10===0?this.streak:0,changes:[...new Set([...changes,...repair,...recovered])],turn:null};
+    const event={type:'correct',indices:[first,second],expression,points,bonus,cooled,recovered,newTarget:face.target!==expression.target?face.target:null,milestone:this.streak%10===0?this.streak:0,changes:[...new Set([...changes,...repair,...recovered])],turn:null};
     if(this.remaining===0)event.turn=this.rotate();
     else if(!findSolution(face,this.correct))this.failReactor();
     event.over=this.over;
@@ -170,16 +216,17 @@ export class KoobGame {
     this.lastAvailable=count;
     this.faceIndex=next;this.round++;this.remaining=roundLength(this.rng,next,this.correct);
     const face=this.face;
-    // Update the target only between visits. For increasing cap, update the board
+    // Refresh the cap between visits. For increasing cap, update the board
     // and guarantee solutions while preserving any still-locked tiles.
     if(face.cap!==this.cap){
-      face.cap=this.cap;face.target=targetFor(face.op,face.cap,this.rng);
+      face.cap=this.cap;face.target=targetFor(face.op,face.cap,this.rng,dynamicTarget(face.op)?face.target:null);
       const free=face.tiles.flatMap((t,i)=>usable(t,this.correct)?[i]:[]);
       for(const i of free)face.tiles[i].value=randomValue(face,this.rng);
       const slots=shuffle(free,this.rng);
-      for(let i=0;i+1<Math.min(10,slots.length);i+=2)plantPair(face,this.correct,this.rng,slots.slice(i,i+2));
+      if(!dynamicTarget(face.op))for(let i=0;i+1<Math.min(10,slots.length);i+=2)plantPair(face,this.correct,this.rng,slots.slice(i,i+2));
     }
-    if(!findSolution(face,this.correct,{nontrivial:true})){
+    if(dynamicTarget(face.op))ensureDynamicPairs(face,this.correct,this.rng);
+    else if(!findSolution(face,this.correct,{nontrivial:true})){
       const free=face.tiles.flatMap((t,i)=>usable(t,this.correct)?[i]:[]);
       if(free.length>=2)plantPair(face,this.correct,this.rng,free);
     }
