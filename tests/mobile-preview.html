@@ -4,14 +4,14 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Koob portrait viewport QA</title>
 <style>
- body{font:15px system-ui;color:#eef4ff;background:#0b1320;margin:16px}
+ body{font:15px system-ui;color:#2b2722;background:#f4efe6;margin:16px}
  header{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
- h1{font-size:17px;margin:0}select{font:inherit;padding:7px;color:#fff;background:#26394b;border-radius:6px}
- iframe{display:block;border:1px solid #587087;background:#070b13;width:360px;height:640px}
- #metrics{font-size:12px;color:#b8d6e7}
+ h1{font-size:17px;margin:0}select{font:inherit;padding:7px}
+ iframe{display:block;border:1px solid #d9cbb8;background:#f4efe6;width:360px;height:640px}
+ #metrics{font-size:12px;color:#8a8176}
 </style>
 <header><h1>Portrait QA</h1><label>Viewport <select id="size"><option>320 × 568</option><option selected>360 × 640</option><option>390 × 844</option><option>430 × 932</option></select></label><span id="metrics"></span></header>
-<iframe id="preview" title="Koob portrait test" src="../?v=0.3.2" width="360" height="640"></iframe>
+<iframe id="preview" title="Koob portrait test" src="../?v=0.4.0" width="360" height="640"></iframe>
 <script>
 const frame=document.getElementById('preview'),size=document.getElementById('size'),metrics=document.getElementById('metrics');
 function check(){

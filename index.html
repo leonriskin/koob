@@ -3,62 +3,102 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#080d18">
-  <meta name="description" content="Koob — an endless arithmetic puzzle across the rotating faces of a sci-fi cube.">
-  <title>KOOB v0.3.2 — Arithmetic in orbit</title>
-  <link rel="stylesheet" href="./src/style.css?v=0.3.2">
+  <meta name="theme-color" content="#f4efe6">
+  <meta name="description" content="Koob — a calm arithmetic puzzle on a rotating cube. Add, subtract, multiply, and divide to beat your best.">
+  <title>KOOB v0.4.0</title>
+  <link rel="stylesheet" href="./src/style.css?v=0.4.0">
 </head>
 <body>
-  <canvas id="space" aria-hidden="true"></canvas>
   <main class="shell">
-    <header class="mast">
-      <div class="brand"><span class="brand-mark" aria-hidden="true">◇</span><h1>KOOB<span>.</span></h1></div>
-      <div class="mast-actions"><button id="hint" class="hint-button" type="button"><span>✦ Hint</span><b id="hint-count">2</b></button><button id="restart" class="quiet-button" type="button" title="Start a new run">↻ <span>Restart</span></button></div>
+    <header class="hud">
+      <div class="stat">
+        <span>Score</span>
+        <strong id="score">0</strong>
+      </div>
+      <div class="stat best">
+        <span>Best</span>
+        <strong id="best">0</strong>
+      </div>
     </header>
-    <section class="hud" aria-label="Run statistics">
-      <div class="stat"><span>SCORE</span><strong id="score">0000</strong></div>
-      <div class="stat"><span>BEST</span><strong id="best">0000</strong></div>
-      <div class="stat streak-stat"><span>STREAK</span><strong id="streak">0</strong><small id="multiplier">×1</small></div>
-      <div class="stat lives-stat"><span>INTEGRITY</span><div class="lives" id="lives" aria-label="Three mistakes remaining"><i></i><i></i><i></i></div></div>
+
+    <section class="timer-block" aria-label="Time remaining">
+      <div class="timer-row">
+        <strong id="timer">2:00</strong>
+        <span id="time-delta" class="time-delta" aria-live="polite"></span>
+      </div>
+      <div class="timer-track" aria-hidden="true"><i id="timer-fill"></i></div>
     </section>
+
     <section class="arena" aria-label="Rotating arithmetic cube">
-      <div class="operation-bar">
-        <div class="operation"><span id="operation-sign">+</span><div><h2 id="operation-title">Addition</h2><p id="operation-caption">Find two numbers that add to the target.</p></div></div>
-        <div class="phase"><span id="phase-label">Next rotation</span><div class="phase-dots" id="phase-dots"></div></div>
-      </div>
-      <div id="reactor-status" class="reactor-status"><span id="reactor-message" role="status">REACTOR STABLE</span><strong id="reactor-time"></strong></div>
       <div class="stage" id="stage">
-        <div class="orbit orbit-outer"></div><div class="orbit orbit-inner"></div>
-        <div class="cube-shadow"></div>
-        <div class="perspective"><div class="tilt"><div id="cube" class="cube">
-          <div class="face face-add" data-face="0"></div>
-          <div class="face face-subtract" data-face="1"></div>
-          <div class="face face-multiply" data-face="2"></div>
-          <div class="face face-divide" data-face="3"></div>
-          <div class="face face-top" aria-hidden="true"><div class="top-emblem">◇</div></div>
-          <div class="face face-bottom" aria-hidden="true"></div>
-        </div></div></div>
+        <div class="cube-shadow" id="cube-shadow"></div>
+        <div class="perspective" id="perspective">
+          <div class="tilt" id="tilt">
+            <div id="cube" class="cube">
+              <div class="face face-add" data-face="0"></div>
+              <div class="face face-subtract" data-face="1"></div>
+              <div class="face face-multiply" data-face="2"></div>
+              <div class="face face-divide" data-face="3"></div>
+              <div class="face face-top" aria-hidden="true"></div>
+              <div class="face face-bottom" aria-hidden="true"></div>
+            </div>
+          </div>
+        </div>
         <canvas id="effects" aria-hidden="true"></canvas>
-        <div id="celebration" class="celebration" aria-hidden="true"><span></span><strong></strong></div>
+        <div id="op-flash" class="op-flash" hidden>
+          <b id="op-flash-sign">+</b>
+          <span id="op-flash-word">Add</span>
+        </div>
+        <div id="celebration" class="celebration" hidden>
+          <span id="celebration-kicker">10 correct</span>
+          <strong id="celebration-mult">×2</strong>
+        </div>
       </div>
-      <div class="readout" id="readout" aria-live="polite"><span id="expression">?</span><span id="feedback">Select two tiles</span></div>
-      <div class="face-map" id="face-map" aria-label="Cube operation progression"></div>
+      <p class="equation" id="equation" aria-live="polite"></p>
     </section>
-    <footer><span><b>3</b> moves to recharge used tiles</span><span>3 mistakes · 20s until overload</span><button id="help" class="text-button" type="button">How to play</button></footer>
+
+    <div class="dock">
+      <button id="hint" class="hint-button" type="button">Hint <b id="hint-count">2</b></button>
+      <div class="quiet-tools">
+        <button id="help" class="text-button" type="button">Help</button>
+        <button id="sound-toggle" class="text-button" type="button" aria-pressed="true">Sound on</button>
+        <button id="haptic-toggle" class="text-button" type="button" aria-pressed="true">Vibration on</button>
+      </div>
+    </div>
   </main>
+
+  <div id="board-cover" class="board-cover" hidden></div>
+
+  <dialog id="intro" class="dialog intro-dialog">
+    <h2>Four faces, four colors</h2>
+    <p>Each side of the cube is a different operation. The color and the big center sign tell you which one you are on.</p>
+    <ul class="intro-ops">
+      <li class="op-add"><b>+</b><span>Add · green</span></li>
+      <li class="op-subtract"><b>−</b><span>Subtract · blue</span></li>
+      <li class="op-multiply"><b>×</b><span>Multiply · orange</span></li>
+      <li class="op-divide"><b>÷</b><span>Divide · purple</span></li>
+    </ul>
+    <button class="primary" id="close-intro" type="button">Let’s play</button>
+  </dialog>
+
   <dialog id="rules" class="dialog">
-    <h2>Find the pair</h2>
-    <p>Tap two available numbers to match the center target. Subtraction and division follow the order in which you choose the tiles.</p>
-    <p>Correct pairs freeze for three more successful moves, then refresh. The cube turns after a few correct answers. Multiplication and division unlock as you progress. On those faces the target changes after every correct answer; look for different pairs, including 1 × target and target ÷ 1.</p>
-    <p>Gold ×2 tiles double the points for a correct pair. Two free hints per run reveal a valid pair in the correct order. Every 10 consecutive correct answers increases the streak multiplier up to ×5. Three wrong answers end your run. After 20 seconds without a correct answer, available numbers reshuffle and one tile overheats. Use that orange number in your next correct equation within 10 seconds; a valid partner is always available. Unrelated correct pairs do not score or cost a mistake. If the warning expires, that tile goes offline. Solve a correct equation using a neighbor to restore it. If no valid equations remain, the reactor shuts down.</p>
+    <h2>How to play</h2>
+    <p>Tap two numbers that make the center target. Subtraction and division use the order you tap. If the pair is right but reversed, swap the order — that is not a mistake.</p>
+    <p>The clock starts at 2:00. Correct answers add time. A mistake costs 3 seconds. At 0 the run ends. Every 10 correct answers gives +5 seconds and raises the streak multiplier, up to ×5.</p>
+    <p>Used tiles turn grey and rest, then come back with new numbers. After a little while a gold +50% tile can appear on a reopening tile. Two hints each show one useful tile. Opening Help hides the board and pauses the clock.</p>
+    <button class="quiet-button" id="show-intro" type="button">See the four colors</button>
     <button class="primary" id="close-rules" type="button">Back to Koob</button>
   </dialog>
+
   <dialog id="end" class="dialog end-dialog">
-    <h2>Run complete</h2><p id="end-note"></p>
-    <div class="end-score"><span>FINAL SCORE</span><strong id="end-score">0</strong></div>
-    <div class="end-details"><div>Correct <b id="end-correct">0</b></div><div>Longest streak <b id="end-streak">0</b></div></div>
-    <button class="primary" id="again" type="button">Try again</button>
+    <h2>Game over</h2>
+    <p class="end-label">Score</p>
+    <strong id="end-score">0</strong>
+    <p class="end-best">Best <b id="end-best">0</b></p>
+    <p id="end-note" class="end-note"></p>
+    <button class="primary play-again" id="again" type="button">Play again</button>
   </dialog>
-  <script type="module" src="./src/main.js?v=0.3.2"></script>
+
+  <script type="module" src="./src/main.js?v=0.4.0"></script>
 </body>
 </html>
