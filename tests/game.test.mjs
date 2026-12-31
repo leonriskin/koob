@@ -45,3 +45,44 @@ test('seeded endless runs: rotation, continued solvability, valid values and mil
   }
   console.log(total+' correct answers simulated across 200 seeded runs');
 });
+
+test('two free ordered hints per run without spending points or mistakes',()=>{
+  const g=new KoobGame({rng:rng(18)});
+  for(let i=0;i<2;i++){
+    const before={score:g.score,streak:g.streak,correct:g.correct,mistakes:g.mistakes};
+    const h=g.hint();assert.equal(h.type,'hint');assert.equal(g.hints,1-i);
+    assert.deepEqual({score:g.score,streak:g.streak,correct:g.correct,mistakes:g.mistakes},before);
+    assert.equal(g.hint().type,'blocked');
+    const [a,b]=h.indices;assert.equal(answer(g.face.op,g.face.tiles[a].value,g.face.tiles[b].value),g.face.target);
+    assert.equal(g.choose(a).type,'select');assert.equal(g.choose(b).type,'correct');assert.equal(g.hinted,null);
+  }
+  assert.equal(g.hint().type,'blocked');g.reset();assert.equal(g.hints,2);
+  // Ordered subtraction/division pair, not just two arbitrary matching values.
+  for(const f of [1,3]){g.faceIndex=f;g.hinted=null;g.hints=1;const h=g.hint();const [a,b]=h.indices;assert.equal(answer(g.face.op,g.face.tiles[a].value,g.face.tiles[b].value),g.face.target);}
+});
+test('bonus tiles double once, are consumed on a correct pair, and replenish',()=>{
+  const g=new KoobGame({rng:rng(56)});
+  assert.equal(g.face.tiles.filter(t=>t?.bonus).length,3);
+  const pair=findSolution(g.face,g.correct,{bonus:true,nontrivial:true});assert.ok(pair);
+  const face=g.face;
+  // Both bonus tiles still award 2x, never 4x.
+  pair.forEach(i=>face.tiles[i].bonus=true);
+  g.choose(pair[0]);const e=g.choose(pair[1]);assert.equal(e.type,'correct');assert.equal(e.bonus,true);assert.equal(e.points,20);assert.equal(g.score,20);
+  assert.ok(pair.every(i=>!face.tiles[i].bonus&&face.tiles[i].lockUntil===4));
+  assert.equal(face.tiles.filter(t=>t?.bonus).length,3);
+  assert.ok(findSolution(face,g.correct,{bonus:true,nontrivial:true}));
+});
+test('20-second idle shuffle preserves locks, target, score, board multiset and lives',()=>{
+  const g=new KoobGame({rng:rng(99)});
+  solve(g);
+  const f=g.face;const locked=f.tiles.map((t,i)=>t?.lockUntil>g.correct?[i,{...t}]:null).filter(Boolean);
+  const values=()=>f.tiles.filter(t=>t&&t.lockUntil<=g.correct).map(t=>t.value+':'+t.bonus).sort();
+  const initial=values(),score=g.score,correct=g.correct,streak=g.streak,target=f.target;
+  const free=f.tiles.findIndex(t=>t&&t.lockUntil<=g.correct);
+  g.choose(free);assert.equal(g.advanceIdle(19.9),null);assert.equal(g.advanceIdle(100,{paused:true}),null);
+  assert.equal(g.advanceIdle(.11).type,'shuffle');assert.equal(g.selected,null);
+  assert.deepEqual(values(),initial);for(const [i,t] of locked)assert.deepEqual(f.tiles[i],t);
+  assert.equal(f.target,target);assert.equal(g.score,score);assert.equal(g.correct,correct);assert.equal(g.streak,streak);assert.equal(g.mistakes,0);
+  assert.equal(g.advanceIdle(20).type,'shuffle');
+  assert.equal(g.advanceIdle(19),null);solve(g);assert.equal(g.advanceIdle(2),null);
+});

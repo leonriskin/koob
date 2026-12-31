@@ -16,3 +16,32 @@ footer{display:flex;justify-content:space-between;align-items:center;gap:10px;bo
 @media(max-width:620px){:root{--cube-size:min(81vw,49vh,460px)}.shell{padding:12px 12px 10px;gap:10px}.brand h1{font-size:26px}.brand-mark{font-size:28px}.quiet-button{font-size:12px;padding:7px 10px}.hud{border-radius:9px}.stat{padding:9px 9px}.stat>span,.phase>span{font-size:9px;letter-spacing:.09em}.stat>strong{font-size:24px}.streak-stat small{right:6px;bottom:11px;font-size:10px}.lives{gap:4px;padding-top:8px}.lives i{width:15px;height:11px}.operation-bar{padding:6px 0}.operation{gap:8px}.operation>span{width:37px;height:37px;font-size:26px}.operation h2{font-size:17px;margin-bottom:3px}.operation p{font-size:10px;max-width:205px}.phase-dots{gap:3px}.phase-dots i{width:9px}.stage{height:calc(var(--cube-size)*1.28)}.face{border-radius:5px;padding:8px;gap:4px}.tile,.target{border-radius:4px;font-size:calc(var(--cube-size)*.074)}.target{font-size:calc(var(--cube-size)*.092)}.target::after{bottom:2px}.tile .lock-count{font-size:9px;bottom:3px;right:3px}.readout{min-height:49px;padding:8px 10px;gap:8px}.readout #feedback{font-size:11px}.face-map{gap:5px}.face-chip{flex:1;justify-content:center;padding:5px 4px;gap:4px;font-size:10px}.face-chip b{font-size:15px}.face-chip.locked::after{content:none}footer{font-size:10px;flex-wrap:wrap;gap:7px;padding:9px 0 0}}
 @media(max-width:380px){.stat{padding:8px 6px}.stat>strong{font-size:21px}.streak-stat small{bottom:9px}.face-chip{font-size:9px}.operation p{max-width:173px}.phase>span{font-size:8px}.phase-dots i{width:8px}}
 @media(prefers-reduced-motion:reduce){.cube{transition:transform 120ms linear}.tile,.target{transition:none}.tile.hit,.tile.wrong,.tile.refresh,.target.pulse{animation-duration:150ms}.celebration.show{animation-duration:900ms}}
+
+/* Each surface is a different alloy. The target and bonus colors stay invariant
+   across rotations so a player never needs to relearn their meanings. */
+.face-add{--metal:#497287;--metal-deep:#172e40;--metal-edge:#91c3da}
+.face-subtract{--metal:#806657;--metal-deep:#382c2c;--metal-edge:#ccb197}
+.face-multiply{--metal:#665f91;--metal-deep:#28263f;--metal-edge:#b6abd9}
+.face-divide{--metal:#467a70;--metal-deep:#193b37;--metal-edge:#9dcfbe}
+.face[data-face]{border-color:var(--metal-edge);background:linear-gradient(135deg,var(--metal) 0%,var(--metal-deep) 19%,#0a111c 52%,var(--metal-deep) 84%,var(--metal));box-shadow:inset 0 0 0 3px #101b27,inset 0 0 28px #0009}
+.tile{background:linear-gradient(145deg,var(--metal) 0%,color-mix(in srgb,var(--metal),var(--metal-deep) 57%) 28%,var(--metal-deep) 79%,color-mix(in srgb,var(--metal),var(--metal-deep) 54%) 100%);border-color:color-mix(in srgb,var(--metal-edge),#263444 36%);box-shadow:inset 0 1px #c5dce36b,inset 0 -4px #03081091,0 3px 2px #000b}
+.tile.locked{border:1px solid #131c26;background:linear-gradient(145deg,#080e16,#131e2b 65%,#25323e);box-shadow:inset 3px 4px 7px #000d,inset -1px -1px 1px #c0d4dd38,0 1px 0 #a3bac544;color:#607483;text-shadow:0 -1px #000b}
+.tile.locked::before{inset:5px 4px 3px;border:1px solid #41536357;border-top-color:#02060bd9;border-left-color:#03070cd9;background:linear-gradient(145deg,#101923,#24313c);box-shadow:inset 2px 3px 5px #0007}
+.tile.locked .num{transform:translateY(2px);font-weight:550}
+.tile.locked .lock-count{color:#748c9e}
+.tile.bonus{color:#fff1bf;border-color:#f5c96a;background:linear-gradient(145deg,#ad7f32,#725025 28%,#483019 75%,#9a6b2d);box-shadow:inset 0 1px #ffedb099,inset 0 -4px #37200a90,0 2px 4px #000b,0 0 10px #ffbc4560}
+.tile .bonus-mark,.tile .hint-mark{display:none;position:absolute;font-size:clamp(9px,calc(var(--cube-size)*.025),13px);font-weight:800;line-height:1}
+.tile.bonus .bonus-mark{display:block;bottom:5px;right:5px;color:#ffe29a;text-shadow:0 1px 3px #231300}
+.tile.bonus.selected{border:2px solid #fff4bc;background:linear-gradient(135deg,#b78c3d,#775225);box-shadow:inset 0 0 16px #ffe69a63,0 0 13px #ffd06d}
+.tile.hinted{outline:2px solid #efffff;outline-offset:-3px;border-color:#fff;box-shadow:inset 0 0 14px #c2ffff5a,0 0 10px #c2ffff90}
+.tile.hinted .hint-mark{display:grid;place-items:center;top:3px;left:3px;border-radius:50%;height:clamp(13px,calc(var(--cube-size)*.037),19px);width:clamp(13px,calc(var(--cube-size)*.037),19px);color:#0b2428;background:#dcffff;text-shadow:none}
+.target,.face:not(.is-active) .target{--target-color:#ff80ce;border:2px solid var(--target-color);background:radial-gradient(ellipse at 45% 36%,#85386e,#411839 65%,#260e29);color:#ffdafa;text-shadow:0 0 10px #ff9ad099,0 2px 3px #24091e;box-shadow:inset 0 0 14px #ff70cd45,0 0 14px #ff60c967}
+.target::after{color:#ffb6e6}
+.target.pulse{animation:target-core 650ms ease-out}
+@keyframes target-core{0%{box-shadow:inset 0 0 14px #ff70cd45,0 0 14px #ff60c967}36%{background:radial-gradient(ellipse,#aa4c89,#542048);box-shadow:inset 0 0 20px #ffc6e8bb,0 0 24px #ff95d9}100%{}}
+.mast-actions{display:flex;align-items:center;gap:8px}
+.hint-button{display:flex;align-items:center;gap:8px;background:linear-gradient(135deg,#253d45,#13252e);border:1px solid #8ebcbf;color:#d9ffff;border-radius:8px;padding:8px 12px;font-size:13px;font-weight:650}
+.hint-button b{display:grid;place-items:center;background:#d3faff;color:#18363c;border-radius:5px;min-width:20px;height:20px;font-size:12px}
+.hint-button:disabled{opacity:.45;cursor:default}
+@media(max-width:620px){.hint-button{padding:6px 8px;font-size:12px;gap:5px}.hint-button b{min-width:17px;height:17px}.mast-actions{gap:5px}.tile.bonus .bonus-mark{bottom:3px;right:3px}.tile.locked::before{inset:4px 3px 2px}}
+@media(prefers-reduced-motion:reduce){.target.pulse{animation-duration:150ms}}

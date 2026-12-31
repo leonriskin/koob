@@ -13,7 +13,7 @@
   <main class="shell">
     <header class="mast">
       <div class="brand"><span class="brand-mark" aria-hidden="true">◇</span><h1>KOOB<span>.</span></h1></div>
-      <button id="restart" class="quiet-button" type="button" title="Start a new run">↻ <span>Restart</span></button>
+      <div class="mast-actions"><button id="hint" class="hint-button" type="button"><span>✦ Hint</span><b id="hint-count">2</b></button><button id="restart" class="quiet-button" type="button" title="Start a new run">↻ <span>Restart</span></button></div>
     </header>
     <section class="hud" aria-label="Run statistics">
       <div class="stat"><span>SCORE</span><strong id="score">0000</strong></div>
@@ -43,13 +43,13 @@
       <div class="readout" id="readout" aria-live="polite"><span id="expression">?</span><span id="feedback">Select two tiles</span></div>
       <div class="face-map" id="face-map" aria-label="Cube operation progression"></div>
     </section>
-    <footer><span><b>3</b> moves to recharge used tiles</span><span>3 mistakes · No timer</span><button id="help" class="text-button" type="button">How to play</button></footer>
+    <footer><span><b>3</b> moves to recharge used tiles</span><span>3 mistakes · 20s idle reshuffle</span><button id="help" class="text-button" type="button">How to play</button></footer>
   </main>
   <dialog id="rules" class="dialog">
     <h2>Find the pair</h2>
     <p>Tap two available numbers to match the center target. Subtraction and division follow the order in which you choose the tiles.</p>
     <p>Correct pairs freeze for three more successful moves, then refresh. The cube turns after a few correct answers. Multiplication and division unlock as you progress.</p>
-    <p>Every 10 consecutive correct answers earns a stronger score multiplier, up to ×5. Three wrong answers end your run. Take all the time you need.</p>
+    <p>Gold ×2 tiles double the points for a correct pair. Two free hints per run reveal a valid pair in the correct order. Every 10 consecutive correct answers increases the streak multiplier up to ×5. Three wrong answers end your run. If no answer is submitted for 20 seconds, available numbers reshuffle without a penalty.</p>
     <button class="primary" id="close-rules" type="button">Back to Koob</button>
   </dialog>
   <dialog id="end" class="dialog end-dialog">

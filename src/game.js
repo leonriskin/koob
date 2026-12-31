@@ -8,6 +8,9 @@ export const OPERATIONS = [
 export const CENTER = 12;
 export const LOCK_MOVES = 3;
 export const MAX_MISTAKES = 3;
+export const FREE_HINTS = 2;
+export const BONUS_TILES = 3;
+export const IDLE_SHUFFLE_SECONDS = 20;
 export const CONFIG = Object.freeze({ firstCap:16, maxCap:24, capStep:10, multiplyAt:20, divideAt:45, roundMin:4, roundMax:7 });
 const int = (rng, lo, hi) => lo + Math.floor(rng() * (hi - lo + 1));
 const pick = (rng, list) => list[int(rng, 0, list.length - 1)];
@@ -46,12 +49,13 @@ function randomValue(face, rng) {
   return int(rng, 1, max);
 }
 function usable(tile, move) { return tile && tile.lockUntil <= move; }
-export function findSolution(face, move, { nontrivial = false } = {}) {
+export function findSolution(face, move, { nontrivial = false, bonus = false } = {}) {
   for (let i=0; i<25; i++) {
     const a=face.tiles[i]; if (!usable(a,move)) continue;
     for (let j=0;j<25;j++) {
       const b=face.tiles[j]; if(i===j || !usable(b,move)) continue;
       if (nontrivial && (face.op==='multiply' && (a.value===1||b.value===1) || face.op==='divide' && b.value===1)) continue;
+      if(bonus && !a.bonus && !b.bonus) continue;
       if(answer(face.op,a.value,b.value)===face.target) return [i,j];
     }
   }
@@ -65,12 +69,28 @@ function plantPair(face, move, rng, indices) {
   const [i,j]=shuffle([...free],rng);
   face.tiles[i].value=pair[0]; face.tiles[j].value=pair[1]; return [i,j];
 }
+// Keep three bonus tiles among the active numbers, with at least one usable bonus pair.
+function ensureBonuses(face, move, rng) {
+  const free=face.tiles.flatMap((t,i)=>usable(t,move)?[i]:[]);
+  for(const tile of face.tiles) if(tile&&!usable(tile,move)) tile.bonus=false;
+  const marked=free.filter(i=>face.tiles[i].bonus);
+  const empty=shuffle(free.filter(i=>!face.tiles[i].bonus),rng);
+  while(marked.length>BONUS_TILES) face.tiles[marked.pop()].bonus=false;
+  while(marked.length<BONUS_TILES&&empty.length) {
+    const i=empty.pop();face.tiles[i].bonus=true;marked.push(i);
+  }
+  if(marked.length&&!findSolution(face,move,{nontrivial:true,bonus:true})){
+    const pair=findSolution(face,move,{nontrivial:true});
+    if(pair){face.tiles[marked.pop()].bonus=false;face.tiles[pick(rng,pair)].bonus=true;}
+  }
+}
 function makeFace(op, cap, rng) {
-  const face={op,cap,target:targetFor(op,cap,rng),tiles:Array.from({length:25},(_,i)=>i===CENTER?null:{value:1,lockUntil:0})};
+  const face={op,cap,target:targetFor(op,cap,rng),tiles:Array.from({length:25},(_,i)=>i===CENTER?null:{value:1,lockUntil:0,bonus:false})};
   for(const tile of face.tiles) if(tile) tile.value=randomValue(face,rng);
   // Seed several distinct-position solutions while keeping distractors.
   const slots=shuffle(face.tiles.flatMap((t,i)=>t?[i]:[]),rng);
   for(let i=0;i<10;i+=2) plantPair(face,0,rng,slots.slice(i,i+2));
+  ensureBonuses(face,0,rng);
   return face;
 }
 function roundLength(rng, face, correct) {
@@ -82,7 +102,7 @@ export class KoobGame {
   constructor({rng=Math.random,best=0}={}) { this.rng=rng; this.best=Number.isFinite(best)?Math.max(0,Math.floor(best)):0; this.reset(); }
   reset() {
     this.correct=0;this.mistakes=0;this.score=0;this.streak=0;this.longest=0;
-    this.lastAvailable=2;this.faceIndex=0;this.round=1;this.remaining=roundLength(this.rng,0,0);this.selected=null;this.over=false;
+    this.lastAvailable=2;this.faceIndex=0;this.round=1;this.remaining=roundLength(this.rng,0,0);this.selected=null;this.over=false;this.hints=FREE_HINTS;this.hinted=null;this.idleElapsed=0;
     this.faces=OPERATIONS.map(({id})=>makeFace(id,CONFIG.firstCap,this.rng));
   }
   get face(){return this.faces[this.faceIndex];}
@@ -91,19 +111,20 @@ export class KoobGame {
   choose(index) {
     if(this.over||!Number.isInteger(index)||index<0||index>24||!usable(this.face.tiles[index],this.correct))return {type:'blocked'};
     if(this.selected===index){this.selected=null;return {type:'deselect'};}
-    if(this.selected===null){this.selected=index;return {type:'select',index};}
+    if(this.selected===null){if(this.hinted&&this.hinted[0]!==index)this.hinted=null;this.selected=index;return {type:'select',index};}
     const first=this.selected,second=index,face=this.face,a=face.tiles[first].value,b=face.tiles[second].value;
-    this.selected=null;const result=answer(face.op,a,b),expression={a,b,op:face.op,target:face.target,result};
+    this.selected=null;this.hinted=null;this.idleElapsed=0;const result=answer(face.op,a,b),expression={a,b,op:face.op,target:face.target,result};
     if(result!==face.target){
       this.mistakes++;this.streak=0;this.over=this.mistakes>=MAX_MISTAKES;
       return {type:'wrong',indices:[first,second],expression,over:this.over};
     }
     this.correct++;this.streak++;this.longest=Math.max(this.longest,this.streak);this.remaining--;
     const tier=Math.floor(this.streak/10);
-    const points=10*Math.min(5,1+tier);this.score+=points;this.best=Math.max(this.best,this.score);
+    const bonus=face.tiles[first].bonus||face.tiles[second].bonus;
+    const points=10*Math.min(5,1+tier)*(bonus?2:1);this.score+=points;this.best=Math.max(this.best,this.score);
     // Newly consumed tiles stay locked through the NEXT THREE successful moves.
     // Global correct-answer index allows frozen tiles to thaw even on another face.
-    for(const i of [first,second])face.tiles[i].lockUntil=this.correct+LOCK_MOVES;
+    for(const i of [first,second]){face.tiles[i].lockUntil=this.correct+LOCK_MOVES;face.tiles[i].bonus=false;}
     const changes=[];
     for(let f=0;f<4;f++) for(let i=0;i<25;i++){
       const tile=this.faces[f].tiles[i];
@@ -114,7 +135,8 @@ export class KoobGame {
     }
     let repair=[];
     if(!findSolution(face,this.correct,{nontrivial:true})) repair=plantPair(face,this.correct,this.rng);
-    const event={type:'correct',indices:[first,second],expression,points,milestone:this.streak%10===0?this.streak:0,changes:[...new Set([...changes,...repair])],turn:null};
+    ensureBonuses(face,this.correct,this.rng);
+    const event={type:'correct',indices:[first,second],expression,points,bonus,milestone:this.streak%10===0?this.streak:0,changes:[...new Set([...changes,...repair])],turn:null};
     if(this.remaining===0)event.turn=this.rotate();
     return event;
   }
@@ -138,7 +160,35 @@ export class KoobGame {
       for(let i=0;i+1<Math.min(10,slots.length);i+=2)plantPair(face,this.correct,this.rng,slots.slice(i,i+2));
     }
     if(!findSolution(face,this.correct,{nontrivial:true}))plantPair(face,this.correct,this.rng);
+    ensureBonuses(face,this.correct,this.rng);
     return {from:previous,to:next,newOperation:unlockedNew};
   }
-  cancel(){this.selected=null;}
+  hint(){
+    if(this.over||this.hints<=0||this.hinted)return {type:'blocked'};
+    // Prefer a bonus-scoring, nontrivial solution; preserve the required operand order.
+    const pair=findSolution(this.face,this.correct,{nontrivial:true,bonus:true})||findSolution(this.face,this.correct,{nontrivial:true})||findSolution(this.face,this.correct);
+    if(!pair)return {type:'blocked'};
+    this.hints--;this.selected=null;this.hinted=pair;this.idleElapsed=0;
+    return {type:'hint',indices:[...pair],remaining:this.hints};
+  }
+  reshuffle(){
+    if(this.over)return {type:'blocked'};
+    const face=this.face,free=face.tiles.flatMap((t,i)=>usable(t,this.correct)?[i]:[]);
+    const original=free.map(i=>({value:face.tiles[i].value,bonus:face.tiles[i].bonus}));
+    const next=shuffle([...original],this.rng);
+    // Even a deterministic/randomly identical shuffle should move distinct values.
+    if(next.every((item,i)=>item.value===original[i].value)){
+      const j=next.findIndex(item=>item.value!==next[0]?.value);
+      if(j>0)[next[0],next[j]]=[next[j],next[0]];
+    }
+    free.forEach((i,k)=>Object.assign(face.tiles[i],next[k]));
+    this.selected=null;this.hinted=null;this.idleElapsed=0;
+    return {type:'shuffle',indices:free};
+  }
+  advanceIdle(seconds,{paused=false}={}){
+    if(this.over||paused||!Number.isFinite(seconds)||seconds<=0)return null;
+    this.idleElapsed+=seconds;
+    return this.idleElapsed>=IDLE_SHUFFLE_SECONDS?this.reshuffle():null;
+  }
+  cancel(){this.selected=null;this.hinted=null;}
 }
