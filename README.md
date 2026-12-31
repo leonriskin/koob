@@ -1,6 +1,6 @@
 # KOOB
 
-A calm arithmetic puzzle on a rotating cube. Version 0.5.1 starts with addition and subtraction, keeps early numbers at 99 or less, and grows the board as a player gets stronger. The layout is built for phones and stays on one screen.
+A calm arithmetic puzzle on a rotating cube. Version 0.5.2 starts with addition targets up to 20, shows a first-board hand tutorial for a new player, and explains each new element once. Early numbers stay at 99 or less, multiplication and division targets stay at 50, and the board grows as a player gets stronger. The layout is built for phones and stays on one screen.
 
 ## Run locally
 

@@ -21,7 +21,15 @@ export function createAudio() {
   let soundOn = readFlag(STORE_SOUND, true);
   let hapticOn = readFlag(STORE_HAPTIC, true);
   let adMuted = false;
+  let idleTimer = 0;
   const pentatonic = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51];
+
+  function suspendSoon(delay = 700) {
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+      if (ctx && ctx.state === 'running') ctx.suspend().catch(() => {});
+    }, delay);
+  }
 
   function ensure() {
     if (!ctx) {
@@ -31,6 +39,11 @@ export function createAudio() {
     }
     if (ctx.state === 'suspended') ctx.resume().catch(() => {});
     return ctx;
+  }
+
+  function sleep() {
+    clearTimeout(idleTimer);
+    if (ctx && ctx.state === 'running') ctx.suspend().catch(() => {});
   }
 
   function tone({ freq, dur = 0.12, type = 'sine', gain = 0.05, slide = 0, delay = 0 }) {
@@ -49,6 +62,10 @@ export function createAudio() {
     osc.connect(amp).connect(audio.destination);
     osc.start(t0);
     osc.stop(t0 + dur + 0.02);
+    osc.onended = () => {
+      try { osc.disconnect(); amp.disconnect(); } catch {}
+    };
+    suspendSoon((delay + dur + 0.2) * 1000);
   }
 
   function noise({ dur = 0.08, gain = 0.03, hp = 400, delay = 0 }) {
@@ -69,6 +86,10 @@ export function createAudio() {
     amp.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
     src.connect(filter).connect(amp).connect(audio.destination);
     src.start(t0);
+    src.onended = () => {
+      try { src.disconnect(); filter.disconnect(); amp.disconnect(); } catch {}
+    };
+    suspendSoon((delay + dur + 0.2) * 1000);
   }
 
   function haptic(pattern) {
@@ -82,11 +103,11 @@ export function createAudio() {
     get hapticOn() { return hapticOn; },
     setSound(on) { soundOn = Boolean(on); writeFlag(STORE_SOUND, soundOn); },
     setHaptic(on) { hapticOn = Boolean(on); writeFlag(STORE_HAPTIC, hapticOn); },
+    sleep,
     setAdMuted(on) {
       adMuted = Boolean(on);
       if (!ctx) return;
-      if (adMuted && ctx.state === 'running') ctx.suspend().catch(() => {});
-      if (!adMuted && ctx.state === 'suspended') ctx.resume().catch(() => {});
+      if (adMuted) sleep();
     },
     tap() { noise({ dur: 0.045, gain: 0.035, hp: 700 }); haptic(8); },
     select() { tone({ freq: 659.25, dur: 0.11, type: 'triangle', gain: 0.045 }); haptic(10); },

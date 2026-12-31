@@ -1,8 +1,8 @@
-import { KoobGame, OPERATIONS, findSolution } from './game.js?v=0.5.1';
-import { CONFIG, maxBoardSizeFor, utcDateKey, dailyNumber, dailySeed, mulberry32 } from './config.js?v=0.5.1';
-import { createEffects } from './effects.js?v=0.5.1';
-import { createAudio } from './audio.js?v=0.5.1';
-import { createAds } from './ads.js?v=0.5.1';
+import { KoobGame, OPERATIONS, findSolution } from './game.js?v=0.5.2';
+import { CONFIG, maxBoardSizeFor, utcDateKey, dailyNumber, dailySeed, mulberry32 } from './config.js?v=0.5.2';
+import { createEffects } from './effects.js?v=0.5.2';
+import { createAudio } from './audio.js?v=0.5.2';
+import { createAds } from './ads.js?v=0.5.2';
 
 const $ = id => document.getElementById(id);
 const bestKey = 'koob.personalBest.v1';
@@ -95,6 +95,10 @@ const cover = $('board-cover');
 const effect = createEffects($('effects'));
 const audio = createAudio();
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+let reducedEffects = reduced.matches;
+let clockTimer = 0;
+let lastTimerText = '';
+let lastTimerScale = -1;
 const panels = [...cube.querySelectorAll('[data-face]')];
 
 let displayed = 0;
@@ -106,6 +110,27 @@ let lastTick = performance.now();
 let pendingAd = false;
 let adOpen = false;
 let boardReady = false;
+let coachPair = null;
+let pendingChoice = null;
+let pendingTurn = null;
+let veiledSpecial = null;
+let tipQueue = [];
+let tipOpen = false;
+let tipReplay = false;
+const tipsKey = 'koob.tips.v1';
+const TIPS = {
+  subtract: ['Subtract', '−', 'Tap the first number, then the number you take away.'],
+  multiply: ['Multiply', '×', 'Tap two tiles whose product is the middle number.'],
+  divide: ['Divide', '÷', 'Tap the big number first, then the number you divide by.'],
+  lock: ['Resting tiles', '2', 'Used tiles turn grey and come back after a few moves.'],
+  time: ['Extra time', '+5', 'A clock tile adds a few seconds when you use it in a pair.'],
+  freeze: ['Freeze', '❄', 'A snowflake tile pauses the clock for a few seconds.'],
+  star: ['Double star', '★', 'A star tile doubles your next three answers.'],
+  burst: ['Burst', '✹', 'A burst tile refreshes the open numbers on this face.'],
+  combo: ['Combo', '×2', 'Two correct answers close together score double.'],
+  grow: ['Bigger board', '7×7', 'The face grows a ring, and the tiles stay large enough to tap.'],
+  milestone: ['Milestone', '×2', 'Every 10 correct answers raises your streak bonus.']
+};
 let flashTimer = 0;
 
 function later(fn, ms) {
@@ -213,12 +238,14 @@ function renderFaces() {
       child.querySelector('.lock-count').textContent = locked ? String(left) : '';
       child.classList.toggle('locked', locked);
       child.classList.toggle('selected', selected && !locked);
-      child.classList.toggle('bonus', Boolean(tile.special && !locked));
+      const showSpecial = Boolean(tile.special && !locked && tile.special !== veiledSpecial);
+      child.classList.toggle('bonus', showSpecial);
       child.classList.remove('special-time', 'special-freeze', 'special-star', 'special-burst');
-      if (tile.special && !locked) child.classList.add('special-' + tile.special);
-      child.querySelector('.bonus-mark').textContent = tile.special && !locked ? SPECIAL_MARK[tile.special] : '';
+      if (showSpecial) child.classList.add('special-' + tile.special);
+      child.querySelector('.bonus-mark').textContent = showSpecial ? SPECIAL_MARK[tile.special] : '';
       child.classList.toggle('hinted', hinted && !locked);
-      child.disabled = !isActive || busy || locked || game.over;
+      child.classList.toggle('coached', Boolean(coachPair && coachPair.includes(i) && isActive));
+      child.disabled = !isActive || busy || tipOpen || locked || game.over;
       child.tabIndex = isActive && !child.disabled ? 0 : -1;
       child.setAttribute('aria-pressed', String(selected));
       child.setAttribute('aria-label', locked ? 'Locked tile, opens in ' + left + ' moves' : tile.value + (tile.special ? ' special ' + tile.special : '') + (hinted ? ' hint' : '') + (selected ? ' selected' : ''));
@@ -226,18 +253,30 @@ function renderFaces() {
   }
 }
 
+function renderTimer() {
+  const text = game.zen ? 'Zen' : formatTime(game.timeLeft);
+  if (text !== lastTimerText) {
+    $('timer').textContent = text;
+    lastTimerText = text;
+  }
+  const scale = game.zen ? 1 : Math.max(0, Math.min(1, game.timeLeft / CONFIG.timeCap));
+  if (Math.abs(scale - lastTimerScale) >= 0.002) {
+    $('timer-fill').style.setProperty('--timer-scale', String(scale));
+    lastTimerScale = scale;
+  }
+}
+
 function renderHUD() {
   $('score').textContent = formatScore(game.score);
   $('best').textContent = formatScore(game.best);
-  $('timer').textContent = game.zen ? 'Zen' : formatTime(game.timeLeft);
-  $('timer-fill').style.width = game.zen ? '100%' : Math.max(0, Math.min(100, game.timeLeft / CONFIG.timeCap * 100)) + '%';
+  renderTimer();
   document.body.classList.toggle('frozen', game.freezeLeft > 0);
   $('mode-timed').setAttribute('aria-pressed', String(mode === 'timed'));
   $('mode-zen').setAttribute('aria-pressed', String(mode === 'zen'));
   $('mode-daily').setAttribute('aria-pressed', String(mode === 'daily'));
   $('mode-daily').textContent = 'Daily #' + dailyNumber();
   $('hint-count').textContent = game.hints;
-  $('hint').disabled = busy || game.over || game.hints === 0 || game.hinted !== null || rules.open || intro.open;
+  $('hint').disabled = busy || tipOpen || Boolean(coachPair) || game.over || game.hints === 0 || game.hinted !== null || rules.open || intro.open;
   $('sound-toggle').textContent = audio.soundOn ? 'Sound on' : 'Sound off';
   $('sound-toggle').setAttribute('aria-pressed', String(audio.soundOn));
   $('haptic-toggle').textContent = audio.hapticOn ? 'Vibration on' : 'Vibration off';
@@ -360,9 +399,116 @@ function animateReopen(panel, indices, bonusIndex) {
   });
 }
 
+function readTips() {
+  try { return new Set(JSON.parse(localStorage.getItem(tipsKey) || '[]')); } catch { return new Set(); }
+}
+function writeTips(seen) {
+  try { localStorage.setItem(tipsKey, JSON.stringify([...seen])); } catch {}
+}
+function tipSeen(id) { return readTips().has(id); }
+function markTip(id) {
+  const seen = readTips();
+  seen.add(id);
+  writeTips(seen);
+}
+
+function placeCoachHand(step) {
+  const hand = $('coach-hand');
+  const pair = coachPair;
+  if (!pair) return;
+  const tile = panels[displayed].children[pair[step % 2]];
+  if (!tile) return;
+  const rect = tile.getBoundingClientRect();
+  hand.style.left = rect.left + rect.width * 0.45 + 'px';
+  hand.style.top = rect.top + rect.height * 0.35 + 'px';
+}
+
+function loopCoachHand(step = 0) {
+  if (!coachPair) return;
+  placeCoachHand(step);
+  later(() => loopCoachHand(step + 1), 780);
+}
+
+function startCoach() {
+  const pair = findSolution(game.face, game.correct);
+  if (!pair || !isNewPlayer()) return;
+  coachPair = pair;
+  $('coach').hidden = false;
+  $('coach-hand').removeAttribute('hidden');
+  $('coach-caption').textContent = 'Tap the two glowing tiles that make ' + game.face.target + '.';
+  renderFaces();
+  loopCoachHand(0);
+  ads.gameplayStop();
+}
+
+function finishCoach() {
+  coachPair = null;
+  $('coach').hidden = true;
+  $('coach-hand').setAttribute('hidden', '');
+  lastTick = performance.now();
+  ads.gameplayStart();
+}
+
+function showNextTip() {
+  if (tipOpen || !tipQueue.length) return;
+  const id = tipQueue.shift();
+  const tip = TIPS[id];
+  if (!tip) return showNextTip();
+  tipOpen = true;
+  $('tip-title').textContent = tip[0];
+  $('tip-art').textContent = tip[1];
+  $('tip-copy').textContent = tip[2];
+  ads.gameplayStop();
+  if (!$('tip').open) $('tip').showModal();
+}
+
+function queueTip(id) {
+  if (!TIPS[id] || tipQueue.includes(id)) return;
+  if (!tipReplay && tipSeen(id)) return;
+  tipQueue.push(id);
+  showNextTip();
+}
+
+function closeTip() {
+  const id = Object.keys(TIPS).find(key => TIPS[key][0] === $('tip-title').textContent);
+  if (id) markTip(id);
+  if ($('tip').open) $('tip').close();
+  tipOpen = false;
+  lastTick = performance.now();
+  if (veiledSpecial && id === veiledSpecial) {
+    veiledSpecial = null;
+    render();
+  }
+  if (tipQueue.length) showNextTip();
+  else {
+    tipReplay = false;
+    if (!coachPair && !game.over && !rules.open && !intro.open) ads.gameplayStart();
+  }
+  if (!tipOpen && pendingChoice !== null) {
+    const next = pendingChoice;
+    pendingChoice = null;
+    choose(next);
+  }
+  if (!tipOpen && pendingTurn) {
+    const move = pendingTurn;
+    pendingTurn = null;
+    turn(move);
+  }
+}
+
 function choose(index) {
   audio.unlock();
+  if (tipOpen) return;
+  if (coachPair && index !== coachPair[0] && index !== coachPair[1]) {
+    $('coach-caption').textContent = 'Tap the two glowing tiles.';
+    return;
+  }
   const panel = panels[displayed];
+  if (coachPair && game.selected !== null && !tipSeen('lock')) {
+    pendingChoice = index;
+    queueTip('lock');
+    return;
+  }
   const event = game.choose(index);
   if (event.type === 'blocked') return;
   if (event.type === 'select') {
@@ -404,7 +550,7 @@ function choose(index) {
     if (event.turn) {
       busy = true;
       renderFaces();
-      later(() => turn(event.turn), reduced.matches ? 80 : CONFIG.rotateDelayMs);
+      later(() => beginTurn(event.turn), reduced.matches ? 80 : CONFIG.rotateDelayMs);
     } else if (event.over) {
       busy = true;
       later(showEnd, 420);
@@ -426,7 +572,18 @@ function choose(index) {
   animateLock(live, event.indices);
   if (event.reopened?.length) animateReopen(live, event.reopened, event.bonusIndex);
   flyLoot(live, event);
+  if (coachPair) finishCoach();
   if (event.combo) showPop('Combo ×2');
+  if (game.correct === 1) queueTip('combo');
+  if (game.correct === CONFIG.ring3At - 1 && game.maxSize >= 7) queueTip('grow');
+  if ((game.correct + 1) % CONFIG.milestoneEvery === 0) queueTip('milestone');
+  if (event.bonusIndex !== null && event.bonusIndex !== undefined) {
+    const spawned = game.face.tiles[event.bonusIndex]?.special;
+    if (spawned && !tipSeen(spawned)) {
+      veiledSpecial = spawned;
+      queueTip(spawned);
+    }
+  }
   if (event.special) {
     effect.fireworks(midpoint(live.children[game.center]));
     audio.bonus();
@@ -453,8 +610,20 @@ function choose(index) {
   if (event.turn) {
     busy = true;
     renderFaces();
-    later(() => turn(event.turn), reduced.matches ? 80 : CONFIG.rotateDelayMs);
+    later(() => beginTurn(event.turn), reduced.matches ? 80 : CONFIG.rotateDelayMs);
   }
+}
+
+function beginTurn(move) {
+  if (move.newOperation) {
+    const id = OPERATIONS[move.to].id;
+    if (!tipSeen(id)) {
+      pendingTurn = move;
+      queueTip(id);
+      return;
+    }
+  }
+  turn(move);
 }
 
 function easeInOut(t) {
@@ -499,6 +668,11 @@ function turn(move) {
     flashOperator(displayed);
     if (move.reopened?.length) animateReopen(panels[displayed], move.reopened, move.bonusIndex);
     if (move.bonusIndex !== null && move.bonusIndex !== undefined) {
+      const spawned = game.face.tiles[move.bonusIndex]?.special;
+      if (spawned && !tipSeen(spawned)) {
+        veiledSpecial = spawned;
+        queueTip(spawned);
+      }
       later(() => {
         const tile = panels[displayed].children[move.bonusIndex];
         if (tile) effect.sparks(midpoint(tile));
@@ -543,6 +717,7 @@ function showEnd() {
   pendingAd = true;
   ads.noteLoss();
   ads.gameplayStop();
+  stopClock();
   end.showModal();
 }
 
@@ -578,35 +753,88 @@ async function reset() {
   displayed = 0;
   angle = 0;
   busy = false;
+  coachPair = null;
+  pendingChoice = null;
+  pendingTurn = null;
+  veiledSpecial = null;
+  tipQueue = [];
+  tipOpen = false;
+  tipReplay = false;
+  $('coach').hidden = true;
+  $('coach-hand').setAttribute('hidden', '');
+  if ($('tip').open) $('tip').close();
   cube.style.transform = 'rotateY(0deg)';
   perspective.style.transform = 'scale(1)';
   $('equation').textContent = '';
   $('time-delta').textContent = '';
   lastTick = performance.now();
   render();
+  startClock();
   if (!intro.open && !rules.open && !end.open) ads.gameplayStart();
 }
 
-function tick() {
+function clockPaused() {
+  return busy || adOpen || tipOpen || Boolean(coachPair) || !boardReady || rules.open || intro.open || end.open || document.hidden || game.over;
+}
+
+function stopClock() {
+  clearTimeout(clockTimer);
+  clockTimer = 0;
+}
+
+function startClock() {
+  if (clockTimer || document.hidden || game.over) return;
+  lastTick = performance.now();
+  clockTimer = setTimeout(clockTick, 100);
+}
+
+function clockTick() {
+  clockTimer = 0;
   const now = performance.now();
   const dt = (now - lastTick) / 1000;
   lastTick = now;
   refreshBoardReady();
-  const paused = busy || adOpen || !boardReady || rules.open || intro.open || end.open || document.hidden;
+  const paused = clockPaused();
   const event = game.tick(dt, { paused });
-  if (!paused) renderHUD();
+  if (!paused) renderTimer();
   if (event?.type === 'warn') audio.warn();
   if (event?.type === 'timeout') {
     busy = true;
     render();
     showEnd();
+    stopClock();
+    return;
   }
-  requestAnimationFrame(tick);
+  if (!document.hidden && !game.over) clockTimer = setTimeout(clockTick, 100);
+}
+
+function enableReducedEffects() {
+  reducedEffects = true;
+  document.body.classList.add('reduced-effects');
+  effect.setQuiet(true);
+}
+
+function watchFrameRate() {
+  if (reducedEffects) {
+    enableReducedEffects();
+    return;
+  }
+  let frames = 0;
+  const started = performance.now();
+  function sample(now) {
+    frames += 1;
+    if (now - started < 1600) {
+      requestAnimationFrame(sample);
+      return;
+    }
+    if (frames / ((now - started) / 1000) < 40) enableReducedEffects();
+  }
+  requestAnimationFrame(sample);
 }
 
 $('hint').addEventListener('click', () => {
   audio.unlock();
-  if (busy || rules.open || end.open || intro.open) return;
+  if (busy || tipOpen || coachPair || rules.open || end.open || intro.open) return;
   const event = game.hint();
   if (event.type !== 'hint') return;
   audio.tap();
@@ -638,11 +866,23 @@ function finishIntro() {
 }
 function startNewGame() {
   reset();
-  if (isNewPlayer()) openIntro();
+  if (isNewPlayer()) startCoach();
 }
 $('show-intro').addEventListener('click', () => {
   rules.close();
   openIntro();
+});
+$('replay-tips').addEventListener('click', () => {
+  writeTips(new Set());
+  rules.close();
+  hideBoard(false);
+  tipReplay = true;
+  for (const id of Object.keys(TIPS)) queueTip(id);
+});
+$('tip-ok').addEventListener('click', closeTip);
+$('tip').addEventListener('cancel', e => {
+  e.preventDefault();
+  closeTip();
 });
 $('intro-next').addEventListener('click', () => {
   if (slide < 2) showSlide(slide + 1);
@@ -712,18 +952,25 @@ window.koob = game;
 createPanels();
 render();
 lockPageGestures();
-if (isNewPlayer()) openIntro();
+if (isNewPlayer()) startCoach();
 else ads.gameplayStart();
-requestAnimationFrame(tick);
+startClock();
+watchFrameRate();
 ads.init().then(() => {
-  if (!isNewPlayer() && !intro.open && !game.over) ads.gameplayStart();
+  if (!coachPair && !intro.open && !game.over) ads.gameplayStart();
 });
 addEventListener('resize', () => { fitLayout(); render(); });
 window.visualViewport?.addEventListener('resize', () => { fitLayout(); render(); });
 document.addEventListener('visibilitychange', () => {
   lastTick = performance.now();
-  if (document.hidden) audio.setAdMuted(true);
-  else if (!adOpen) audio.setAdMuted(false);
+  if (document.hidden) {
+    stopClock();
+    effect.pause();
+    audio.sleep();
+  } else {
+    startClock();
+    if (!adOpen) audio.setAdMuted(false);
+  }
 });
 
 // Keep a tiny unused import honest for tests that inspect the module graph.
@@ -746,7 +993,7 @@ function showPop(text) {
 }
 
 function flyLoot(panel, event) {
-  if (reduced.matches) return;
+  if (reduced.matches || reducedEffects) return;
   const from = midpoint(panel.children[event.indices[1]] || panel.children[game.center]);
   const bits = [['+' + event.points, $('score')]];
   if (!game.zen && event.shownAdded) bits.push(['+' + event.shownAdded + 's', $('timer')]);
@@ -765,6 +1012,7 @@ function flyLoot(panel, event) {
     later(() => fly.remove(), 800);
   }
 }
+if (reducedEffects) enableReducedEffects();
 
 void findSolution;
 void tilt;

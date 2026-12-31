@@ -1,7 +1,7 @@
 // All tunable Koob numbers live here so a later simulation pass can retune
 // the run without hunting through gameplay or UI code.
 export const CONFIG = Object.freeze({
-  version: '0.5.1',
+  version: '0.5.2',
 
   startSeconds: 116,
   timeCap: 140,
@@ -67,7 +67,11 @@ export const CONFIG = Object.freeze({
   firstSubtractRound: 5,
   addSubTargetEveryMin: 3,
   addSubTargetEveryMax: 4,
-  mulDivTargetEvery: 2,
+  mulDivTargetEvery: 1,
+  mulDivTargetCap: 50,
+  targetRampAfter: 20,
+  targetRampEvery: 5,
+  targetRampStepDown: 4,
 
   bonusDelaySeconds: 45,
   bonusCooldownMoves: 7,
@@ -129,6 +133,14 @@ export function ringsFor(correct, maxSize) {
   if (correct >= CONFIG.ring3At) rings = 3;
   if (boardSizeForRings(rings) > maxSize) rings = 2;
   return rings;
+}
+
+export function gentleTargetMax(correct, adaptNotch = 0) {
+  const n = Math.max(0, correct);
+  const grown = n < CONFIG.targetRampAfter
+    ? CONFIG.stage1TargetMax
+    : CONFIG.stage1TargetMax + Math.floor((n - CONFIG.targetRampAfter) / CONFIG.targetRampEvery);
+  return Math.max(CONFIG.stage1TargetMin, grown - Math.max(0, adaptNotch) * CONFIG.targetRampStepDown);
 }
 
 export function stageRules(stage, cap = CONFIG.earlyCap) {

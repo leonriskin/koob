@@ -109,20 +109,45 @@ for (const [engineName, engine] of [['webkit', webkit], ['chromium', chromium]])
   }
 
   const intro = await openGame(browser, 360, 640, { fresh: true });
+  const coachVisible = await intro.page.locator('#coach').isVisible();
+  const coachState = await pageState(intro.page);
+  const coached = await intro.page.locator('.face.is-active .tile.coached').count();
+  const timerBefore = coachState.timer;
+  await intro.page.waitForTimeout(1200);
+  const timerAfter = await intro.page.locator('#timer').textContent();
+  if (!coachVisible || coachState.scroll || coached < 2) fail(results, engineName + ' first-board tutorial', 'tutorial missing or page scrolls');
+  else if (timerBefore !== timerAfter) fail(results, engineName + ' first-board tutorial', 'timer ran during the tutorial');
+  else pass(results, engineName + ' first-board tutorial');
+  await intro.context.close();
+
+  const slides = await openGame(browser, 360, 640);
+  await slides.page.locator('#help').tap();
+  await slides.page.locator('#show-intro').tap();
   for (let i = 0; i < 3; i++) {
-    const state = await pageState(intro.page);
+    const state = await pageState(slides.page);
     const name = engineName + ' intro slide ' + (i + 1);
     if (state.scroll || !state.dialogFits) fail(results, name, 'intro needs scrolling');
     else pass(results, name);
-    if (i < 2) await intro.page.locator('#intro-next').tap();
+    if (i < 2) await slides.page.locator('#intro-next').tap();
   }
-  await intro.context.close();
+  await slides.context.close();
 
   const pop = await openGame(browser, 375, 667);
   await pop.page.locator('#help').tap();
   const rules = await pageState(pop.page);
   if (rules.scroll || !rules.dialogFits) fail(results, engineName + ' how to play', 'popup needs scrolling');
   else pass(results, engineName + ' how to play');
+  await pop.page.locator('#replay-tips').tap();
+  const tipState = await pageState(pop.page);
+  const tipOpen = await pop.page.locator('#tip').evaluate(node => node.open);
+  if (!tipOpen || tipState.scroll || !tipState.dialogFits) fail(results, engineName + ' tip popup', 'tip needs scrolling');
+  else pass(results, engineName + ' tip popup');
+  for (let i = 0; i < 12; i++) {
+    const open = await pop.page.locator('#tip').evaluate(node => node.open);
+    if (!open) break;
+    await pop.page.locator('#tip-ok').tap();
+  }
+  await pop.page.locator('#help').tap();
   await pop.page.locator('#close-rules').tap();
   await pop.page.evaluate(() => { window.koob.timeLeft = 0.05; });
   await pop.page.waitForTimeout(400);

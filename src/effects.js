@@ -1,9 +1,12 @@
 // Bounded canvas celebrations: sparks, fireworks, and milestone confetti.
 export function createEffects(canvas) {
-  const ctx = canvas.getContext('2d');
+  const ctx = canvas.getContext('2d', { alpha: true });
   let w = 0, h = 0, dpr = 1, raf = 0, last = 0;
   let particles = [];
+  let cleared = true;
+  let quiet = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  reduced.addEventListener?.('change', () => { if (reduced.matches) setQuiet(true); });
 
   function resize() {
     const r = canvas.getBoundingClientRect();
@@ -13,15 +16,31 @@ export function createEffects(canvas) {
     canvas.width = Math.max(1, Math.round(w * dpr));
     canvas.height = Math.max(1, Math.round(h * dpr));
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    cleared = false;
+    clearCanvas();
   }
   new ResizeObserver(resize).observe(canvas);
   resize();
 
+  function clearCanvas() {
+    if (cleared) return;
+    ctx.clearRect(0, 0, w, h);
+    cleared = true;
+  }
+
+  function setQuiet(on) {
+    quiet = Boolean(on) || reduced.matches;
+    if (quiet) clear();
+  }
+
   function spawn(count, color, origin, speed, life, size) {
+    if (quiet || document.hidden) return;
     const rect = canvas.getBoundingClientRect();
     const x = origin.x - rect.left;
     const y = origin.y - rect.top;
-    for (let i = 0; i < count; i++) {
+    const room = Math.max(0, 72 - particles.length);
+    const n = Math.min(count, room);
+    for (let i = 0; i < n; i++) {
       const a = Math.random() * Math.PI * 2;
       const s = speed * (0.35 + Math.random());
       particles.push({
@@ -35,37 +54,38 @@ export function createEffects(canvas) {
         spin: (Math.random() - 0.5) * 8
       });
     }
-    particles = particles.slice(-160);
-    if (!raf) {
+    if (!raf && particles.length) {
       last = performance.now();
       raf = requestAnimationFrame(tick);
     }
   }
 
   function sparks(origin) {
-    if (reduced.matches) return;
-    spawn(7, '#e0b15a', origin, 70, 0.45, 3.2);
+    spawn(6, '#e0b15a', origin, 70, 0.45, 3.2);
   }
 
   function fireworks(origin) {
-    if (reduced.matches) return;
-    spawn(28, '#e0b15a', origin, 140, 0.85, 3.4);
-    spawn(10, '#f4efe6', origin, 90, 0.7, 2.4);
+    spawn(18, '#e0b15a', origin, 140, 0.85, 3.4);
+    spawn(8, '#f4efe6', origin, 90, 0.7, 2.4);
   }
 
   function confetti() {
-    if (reduced.matches) return;
     const colors = ['#2f8a57', '#2f6fbf', '#d07a22', '#7a4fb0', '#e0b15a'];
     for (let burst = 0; burst < 3; burst++) {
       const origin = { x: canvas.getBoundingClientRect().left + w * (0.25 + burst * 0.25), y: canvas.getBoundingClientRect().top + h * 0.28 };
-      spawn(24, colors[burst % colors.length], origin, 160, 1.35, 4);
+      spawn(12, colors[burst % colors.length], origin, 160, 1.2, 4);
     }
   }
 
   function tick(now) {
+    if (document.hidden || quiet) {
+      clear();
+      return;
+    }
     const dt = Math.min(0.035, (now - last) / 1000);
     last = now;
     ctx.clearRect(0, 0, w, h);
+    cleared = false;
     for (const p of particles) {
       p.age += dt;
       if (p.age >= p.life) continue;
@@ -83,18 +103,25 @@ export function createEffects(canvas) {
     }
     ctx.globalAlpha = 1;
     particles = particles.filter(p => p.age < p.life);
-    raf = particles.length ? requestAnimationFrame(tick) : 0;
+    if (particles.length) raf = requestAnimationFrame(tick);
+    else {
+      raf = 0;
+      clearCanvas();
+    }
   }
 
   return {
     sparks,
     fireworks,
     confetti,
+    setQuiet,
+    get quiet() { return quiet; },
+    pause() { clear(); },
     clear() {
       cancelAnimationFrame(raf);
       raf = 0;
       particles = [];
-      ctx.clearRect(0, 0, w, h);
+      clearCanvas();
     }
   };
 }

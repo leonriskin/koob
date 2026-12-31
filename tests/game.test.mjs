@@ -11,7 +11,8 @@ import {
   streakMultiplier,
   stageFromCorrect,
   valueCapAt,
-  ringsFor
+  ringsFor,
+  gentleTargetMax
 } from '../src/game.js';
 import { maxBoardSizeFor, pairScore, dailySeed, mulberry32, utcDateKey } from '../src/config.js';
 
@@ -55,7 +56,9 @@ test('exact arithmetic and order matter', () => {
 });
 
 test('kid stages, caps, rings, and phone board limits live in config', () => {
-  assert.equal(CONFIG.version, '0.5.1');
+  assert.equal(CONFIG.version, '0.5.2');
+  assert.equal(CONFIG.mulDivTargetEvery, 1);
+  assert.equal(CONFIG.mulDivTargetCap, 50);
   assert.equal(CONFIG.earlyCap, 99);
   assert.equal(CONFIG.lateCapMax, 150);
   assert.equal(stageFromCorrect(0), 1);
@@ -114,6 +117,73 @@ test('the board grows to 7 by 7 on phones, and stays 5 by 5 when tiles would be 
   }
   assert.equal(narrow.boardSize, 5);
   assert.equal(narrow.faces[0].tiles.filter(Boolean).length, 24);
+});
+
+test('addition targets stay at 20 until 20 correct, then rise by 1 every 5 correct', () => {
+  assert.equal(gentleTargetMax(0), 20);
+  assert.equal(gentleTargetMax(19), 20);
+  assert.equal(gentleTargetMax(20), 20);
+  assert.equal(gentleTargetMax(25), 21);
+  assert.equal(gentleTargetMax(30), 22);
+  assert.equal(gentleTargetMax(25, 1), 17);
+  const g = new KoobGame({ rng: rng(11), maxSize: 7 });
+  assert.ok(g.face.target <= 20);
+  while (g.correct < 20) {
+    g.over = false;
+    g.timeLeft = 90;
+    solve(g);
+    if (g.face.op === 'add') assert.ok(g.face.target <= 20);
+  }
+  assert.ok(g.faces[0].rules.targetMax <= 20);
+});
+
+test('multiply and divide change the target after every correct answer and stay at 50', () => {
+  const g = new KoobGame({ rng: rng(12), maxSize: 7 });
+  while (g.correct < 36 || g.face.op !== 'multiply') {
+    g.over = false;
+    g.timeLeft = 90;
+    if (g.face.op !== 'multiply' && g.availableFaces < 3) {
+      solve(g);
+      continue;
+    }
+    if (g.face.op !== 'multiply') {
+      g.rotate();
+      continue;
+    }
+    break;
+  }
+  assert.equal(g.face.op, 'multiply');
+  const before = g.face.target;
+  assert.ok(before <= 50);
+  solve(g);
+  if (g.face.op === 'multiply') assert.notEqual(g.face.target, before);
+  g.lateStartedAt = 0;
+  g.playSeconds = 900;
+  g.correct = Math.max(g.correct, 100);
+  g.syncRules();
+  assert.ok(g.faces[2].cap <= 99);
+  assert.ok(g.faces[2].rules.productMax <= 50);
+  assert.ok(g.faces[3].rules.dividendMax <= 99);
+  assert.ok(g.faces[2].target <= 50);
+  while (g.correct < 80 || g.face.op !== 'divide') {
+    g.over = false;
+    g.timeLeft = 90;
+    if (g.face.op !== 'divide' && g.availableFaces < 4) {
+      solve(g);
+      continue;
+    }
+    if (g.face.op !== 'divide') {
+      g.rotate();
+      continue;
+    }
+    break;
+  }
+  assert.equal(g.face.op, 'divide');
+  const divideBefore = g.face.target;
+  assert.ok(divideBefore <= 50);
+  solve(g);
+  if (g.face.op === 'divide') assert.notEqual(g.face.target, divideBefore);
+  assert.ok(g.faces[3].target <= 50);
 });
 
 test('early play stays on plus and minus, and time never unlocks multiply or divide', () => {

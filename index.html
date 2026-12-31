@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
   <meta name="theme-color" content="#f4efe6">
   <meta name="description" content="Koob — a calm arithmetic puzzle on a rotating cube. Add, subtract, multiply, and divide to beat your best.">
-  <title>KOOB v0.5.1</title>
-  <link rel="stylesheet" href="./src/style.css?v=0.5.1">
+  <title>KOOB v0.5.2</title>
+  <link rel="stylesheet" href="./src/style.css?v=0.5.2">
 </head>
 <body>
   <main class="shell">
@@ -74,6 +74,10 @@
   </main>
 
   <div id="board-cover" class="board-cover" hidden></div>
+  <div id="coach" class="coach" hidden>
+    <p id="coach-caption">Tap the two glowing tiles.</p>
+  </div>
+  <svg id="coach-hand" class="coach-hand" viewBox="0 0 64 64" hidden aria-hidden="true"><path d="M28 8c0-3 4-3 4 0v18l3-8c1-3 5-2 4 1l-2 9 4-6c2-3 5-1 4 2l-4 10c-2 6-6 10-12 10h-4c-6 0-10-4-11-9l-3-10c-1-3 3-5 5-2l3 5V18c0-3 4-3 4 0v10" fill="#f3d2b3" stroke="#8a5a3a" stroke-width="2" stroke-linejoin="round"/></svg>
 
   <dialog id="intro" class="dialog intro-dialog">
     <div class="slide" data-slide="0">
@@ -125,7 +129,15 @@
     <p>Timed mode starts with a clock. Correct answers add time. A mistake costs a few seconds. At 0 the run ends. Zen mode has no clock. Daily gives everyone the same cube for the date. Bigger pairs, combos, and special tiles score more. Every 10 correct answers raises the streak multiplier, up to ×5.</p>
     <p>The cube starts as a 5×5 face and grows a ring as you go. Early numbers stay at 99 or less. Used tiles turn grey and show how many moves until they return. Rare special tiles add time, freeze the clock, double points, or refresh the face. Opening Help hides the board and pauses the clock.</p>
     <button class="quiet-button" id="show-intro" type="button">Watch the slides</button>
+    <button class="quiet-button" id="replay-tips" type="button">Replay tips</button>
     <button class="primary" id="close-rules" type="button">Back to Koob</button>
+  </dialog>
+
+  <dialog id="tip" class="dialog tip-dialog">
+    <div class="tip-art" id="tip-art" aria-hidden="true"></div>
+    <h2 id="tip-title">New tile</h2>
+    <p id="tip-copy">A short explanation.</p>
+    <button class="primary" id="tip-ok" type="button">Got it</button>
   </dialog>
 
   <dialog id="end" class="dialog end-dialog">
@@ -140,6 +152,6 @@
   </dialog>
   <div id="combo-pop" class="combo-pop" hidden></div>
 
-  <script type="module" src="./src/main.js?v=0.5.1"></script>
+  <script type="module" src="./src/main.js?v=0.5.2"></script>
 </body>
 </html>

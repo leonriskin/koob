@@ -5,6 +5,7 @@ import {
   timeBonusSeconds,
   stageFromCorrect,
   stageRules,
+  gentleTargetMax,
   unlockedFaces,
   streakMultiplier,
   difficultyAt,
@@ -24,6 +25,7 @@ export {
   timeBonusSeconds,
   stageFromCorrect,
   stageRules,
+  gentleTargetMax,
   unlockedFaces,
   streakMultiplier,
   difficultyAt,
@@ -158,8 +160,9 @@ function multiplyTarget(face, rng, previous) {
 }
 
 function divideTarget(face, rng, previous) {
+  const hi = Math.min(face.rules.factorMax, CONFIG.mulDivTargetCap, face.rules.targetMax || CONFIG.mulDivTargetCap);
   const choices = [];
-  for (let n = 2; n <= face.rules.factorMax; n++) if (n !== previous) choices.push(n);
+  for (let n = 2; n <= hi; n++) if (n !== previous) choices.push(n);
   return pick(rng, choices.length ? choices : [2]);
 }
 
@@ -289,8 +292,23 @@ function remapTiles(face, nextSize, rng) {
 
 const OP_STAGE = { add: 1, subtract: 2, multiply: 3, divide: 5 };
 
-function rulesFor(op, stage, cap) {
-  return stageRules(Math.max(stage, OP_STAGE[op] || 1), cap);
+function rulesFor(op, stage, cap, correct = 0, adaptNotch = 0) {
+  const rules = { ...stageRules(Math.max(stage, OP_STAGE[op] || 1), cap) };
+  if (op === 'add' || op === 'subtract') {
+    const gentle = gentleTargetMax(correct, adaptNotch);
+    rules.targetMax = cap > CONFIG.earlyCap ? Math.min(cap, Math.max(gentle, cap - adaptNotch * CONFIG.targetRampStepDown)) : Math.min(rules.targetMax, gentle, CONFIG.earlyCap);
+  }
+  if (op === 'multiply' || op === 'divide') {
+    rules.productMax = Math.min(CONFIG.mulDivTargetCap, rules.productMax);
+    rules.dividendMax = Math.min(rules.dividendMax, CONFIG.earlyCap);
+    rules.factorMax = Math.min(rules.factorMax, CONFIG.mulDivTargetCap);
+    rules.targetMax = Math.min(CONFIG.mulDivTargetCap, rules.productMax || rules.factorMax);
+  }
+  return rules;
+}
+
+function capFor(op, cap) {
+  return op === 'multiply' || op === 'divide' ? Math.min(cap, CONFIG.earlyCap) : cap;
 }
 
 function makeFace(op, rules, cap, size, rng) {
@@ -367,7 +385,7 @@ export class KoobGame {
     this.startBest = this.best;
     this.peakRings = 2;
     this.grown = [];
-    this.faces = OPERATIONS.map(({ id }) => makeFace(id, rulesFor(id, 1, CONFIG.earlyCap), CONFIG.earlyCap, 5, this.rng));
+    this.faces = OPERATIONS.map(({ id }) => makeFace(id, rulesFor(id, 1, CONFIG.earlyCap, 0, 0), capFor(id, CONFIG.earlyCap), 5, this.rng));
     this.syncRules();
   }
 
@@ -408,9 +426,10 @@ export class KoobGame {
     const cap = this.cap;
     const grown = [];
     for (const face of this.faces) {
-      const rules = rulesFor(face.op, this.stage, cap);
+      const faceCap = capFor(face.op, cap);
+      const rules = rulesFor(face.op, this.stage, faceCap, this.correct, this.adaptNotch);
       face.rules = rules;
-      face.cap = cap;
+      face.cap = faceCap;
       if (face.size !== size) grown.push(...remapTiles(face, size, this.rng).map(i => ({ face, i })));
       if (!targetFits(face)) {
         face.target = targetFor(face, this.rng, face.target);
@@ -419,7 +438,7 @@ export class KoobGame {
       for (const tile of face.tiles) {
         if (!tile) continue;
         if (face.op === 'multiply' && (tile.value < 2 || tile.value > rules.factorMax)) tile.value = randomValue(face, this.rng);
-        else if (tile.value > cap || tile.value < 1) tile.value = randomValue(face, this.rng);
+        else if (tile.value > faceCap || tile.value < 1) tile.value = randomValue(face, this.rng);
       }
       ensureSolvable(face, this.correct, this.rng);
     }

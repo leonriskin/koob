@@ -26,6 +26,9 @@ test('reactor, lives, and burnout language are gone from the playable shell', as
   assert.ok(html.includes('show-intro'));
   assert.ok(html.includes('How to play'));
   assert.ok(html.includes('Watch the slides'));
+  assert.ok(html.includes('id="coach"'));
+  assert.ok(html.includes('id="replay-tips"'));
+  assert.ok(html.includes('Got it'));
   assert.ok(html.includes('id="mode-zen"'));
   assert.ok(html.includes('data-slide="2"'));
   assert.ok(html.includes('id="skip-intro"'));
@@ -33,8 +36,10 @@ test('reactor, lives, and burnout language are gone from the playable shell', as
   assert.ok(html.includes('id="share"'));
   assert.ok(main.includes('navigator.share'));
   assert.ok(main.includes('isNewPlayer()'));
-  assert.ok(main.includes('if (isNewPlayer()) openIntro()'));
+  assert.ok(main.includes('if (isNewPlayer()) startCoach()'));
   assert.ok(main.includes("$('again').addEventListener('click', reset)"));
   assert.ok(main.includes('showInterstitialAd'));
+  assert.ok(main.includes('setTimeout(clockTick, 100)'));
+  assert.equal(main.includes('requestAnimationFrame(tick)'), false);
   assert.equal(html.includes('See the four colors'), false);
 });
