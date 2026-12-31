@@ -281,6 +281,8 @@ function renderHUD() {
   $('best').textContent = formatScore(game.best);
   renderTimer();
   document.body.classList.toggle('frozen', game.freezeLeft > 0);
+  document.body.classList.toggle('time-low', !game.zen && !game.over && game.timeLeft <= CONFIG.warnAtSeconds);
+  audio.setUrgency(game.timeLeft, game.zen);
   $('mode-timed').setAttribute('aria-pressed', String(mode === 'timed'));
   $('mode-zen').setAttribute('aria-pressed', String(mode === 'zen'));
   $('mode-daily').setAttribute('aria-pressed', String(mode === 'daily'));
@@ -289,6 +291,8 @@ function renderHUD() {
   $('hint').disabled = busy || tipOpen || menuOpen || Boolean(coachPair) || game.over || game.hints === 0 || game.hinted !== null || rules.open || intro.open;
   $('sound-toggle').textContent = audio.soundOn ? 'Sound on' : 'Sound off';
   $('sound-toggle').setAttribute('aria-pressed', String(audio.soundOn));
+  $('music-toggle').textContent = audio.musicOn ? 'Music on' : 'Music off';
+  $('music-toggle').setAttribute('aria-pressed', String(audio.musicOn));
   $('haptic-toggle').textContent = audio.hapticOn ? 'Vibration on' : 'Vibration off';
   $('haptic-toggle').setAttribute('aria-pressed', String(audio.hapticOn));
 }
@@ -584,6 +588,7 @@ function choose(index) {
 
   if (event.type === 'wrong') {
     audio.wrong();
+    shakeScreen();
     els.forEach(el => el.classList.add('shake'));
     view?.shake(displayed, event.indices);
     later(() => els.forEach(el => el.classList.remove('shake')), 240);
@@ -607,6 +612,8 @@ function choose(index) {
   const live = panels[displayed];
   els.forEach(el => el.classList.add('pop'));
   view?.popTiles(displayed, event.indices);
+  const burstAt = midpoint(live.children[event.indices[1]] || live.children[game.center]);
+  effect.burst(burstAt, getComputedStyle(document.documentElement).getPropertyValue('--accent') || '#e0b15a');
   later(() => els.forEach(el => el.classList.remove('pop')), 320);
   if (!game.zen) showDelta('+' + event.shownAdded + ' s');
   if (event.grown?.length) {
@@ -634,7 +641,7 @@ function choose(index) {
     showPop(specialLabel(event.special));
   }
   if (event.record) {
-    effect.confetti();
+    effect.celebrate('best');
     effect.fireworks(midpoint($('score')));
   }
   if (event.bonusIndex !== null) {
@@ -697,6 +704,7 @@ function finishLoadIntro() {
     else ads.gameplayStart();
     startClock();
     watchFrameRate();
+    if (!reduced.matches && !reducedEffects) effect.celebrate('start');
   }, popMs);
 }
 
@@ -825,7 +833,7 @@ function showEnd() {
   $('end-note').textContent = record ? 'New personal best.' : '';
   end.classList.toggle('record', record);
   if (record) {
-    effect.confetti();
+    effect.celebrate('record');
     ads.happyTime();
   }
   audio.gameOver(record);
@@ -891,6 +899,7 @@ async function reset() {
   lastTick = performance.now();
   render();
   startClock();
+  audio.setMusicPaused(false);
   if (!intro.open && !rules.open && !end.open) ads.gameplayStart();
 }
 
@@ -1069,6 +1078,7 @@ function openMenu() {
   menuOpen = true;
   $('menu').hidden = false;
   $('menu-button').setAttribute('aria-expanded', 'true');
+  audio.setMusicPaused(true);
   ads.gameplayStop();
 }
 function closeMenu() {
@@ -1077,6 +1087,7 @@ function closeMenu() {
   $('menu').hidden = true;
   $('menu-button').setAttribute('aria-expanded', 'false');
   lastTick = performance.now();
+  if (!game.over) audio.setMusicPaused(false);
   if (!coachPair && !tipOpen && !game.over && !rules.open && !intro.open) ads.gameplayStart();
 }
 $('menu-button').addEventListener('click', () => { if (menuOpen) closeMenu(); else openMenu(); });
@@ -1084,6 +1095,7 @@ $('menu-backdrop').addEventListener('click', closeMenu);
 $('new-game').addEventListener('click', () => { closeMenu(); startNewGame(); });
 $('help').addEventListener('click', () => { closeMenu(); openRules(); });
 $('sound-toggle').addEventListener('click', () => { audio.setSound(!audio.soundOn); renderHUD(); });
+$('music-toggle').addEventListener('click', () => { audio.setMusic(!audio.musicOn); renderHUD(); });
 $('haptic-toggle').addEventListener('click', () => { audio.setHaptic(!audio.hapticOn); renderHUD(); });
 addEventListener('keydown', e => {
   if (e.key === 'Escape' && menuOpen) {
@@ -1111,6 +1123,16 @@ window.koob = game;
 createPanels();
 view = createCubeView(gl, {
   reduced: reduced.matches,
+  onPress(face, index, down) {
+    audio.unlock();
+    if (!down) return;
+    audio.press();
+    if (game.selected !== null && game.selected !== index) {
+      const a = view?.tileRect(face, game.selected);
+      const b = view?.tileRect(face, index);
+      if (a && b) effect.pairLine(a, b, getComputedStyle(document.documentElement).getPropertyValue('--accent') || '#2f8a57');
+    }
+  },
   onPick(index) {
     if (!busy && !introPlaying && !menuOpen && displayed === game.faceIndex) choose(index);
   },
@@ -1150,10 +1172,12 @@ document.addEventListener('visibilitychange', () => {
     effect.pause();
     view?.pause();
     audio.sleep();
+    audio.setMusicPaused(true);
   } else {
     startClock();
     view?.resume();
     if (!adOpen) audio.setAdMuted(false);
+    if (!game.over && !menuOpen) audio.setMusicPaused(false);
   }
 });
 
@@ -1165,6 +1189,16 @@ function specialLabel(kind) {
   if (kind === 'burst') return 'Burst';
   return '';
 }
+
+function shakeScreen() {
+  if (reduced.matches || reducedEffects) return;
+  document.body.classList.remove('shake');
+  void document.body.offsetWidth;
+  document.body.classList.add('shake');
+  later(() => document.body.classList.remove('shake'), 180);
+}
+
+addEventListener('pointerdown', () => audio.unlock(), { once: true, passive: true });
 
 function showPop(text) {
   const el = $('combo-pop');

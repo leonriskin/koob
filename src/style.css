@@ -71,6 +71,8 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 
 .hud { display: grid; grid-template-columns: 48px 1fr auto; align-items: end; gap: 8px; }
 .menu-button {
+  position: relative;
+  z-index: 18;
   width: 44px;
   height: 44px;
   border: 0;
@@ -89,7 +91,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .menu-backdrop { position: absolute; inset: 0; border: 0; background: #2b272233; }
 .menu-panel {
   position: absolute;
-  top: max(8px, env(safe-area-inset-top, 0px));
+  top: max(58px, calc(env(safe-area-inset-top, 0px) + 50px));
   left: max(10px, env(safe-area-inset-left, 0px));
   width: min(320px, calc(100vw - 20px));
   padding: 12px;
@@ -141,7 +143,7 @@ body.zen .timer-track { opacity: 0.35; }
 body.zen #timer { font-size: 22px; color: var(--muted); }
 body[data-size="5"] { --grid: 5; }
 body[data-size="7"] { --grid: 7; }
-body[data-size="7"] .tilt { transform: rotateX(-8deg) rotateY(0deg); }
+body[data-size="7"] .tilt { transform: rotateX(-15deg) rotateY(13deg); }
 body[data-size="7"] .tile .num { font-size: clamp(12px, calc(var(--cube-size) * 0.048), 22px); }
 body[data-size="7"] .target .goal { font-size: clamp(14px, calc(var(--cube-size) * 0.052), 24px); }
 body.frozen .timer-track i { background: #7eb6d9; }
@@ -174,7 +176,35 @@ body.reduced-effects #effects { display: none; }
   color: var(--accent-deep);
   pointer-events: none;
 }
-.combo-pop.show { animation: op-flash 900ms ease both; }
+.combo-pop.show { animation: combo-pop 700ms cubic-bezier(.2,1.4,.3,1) both; }
+@keyframes combo-pop {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.6); }
+  35% { opacity: 1; transform: translate(-50%, -50%) scale(1.18); }
+  100% { opacity: 0; transform: translate(-50%, -70%) scale(1); }
+}
+.haptic-switch {
+  position: fixed;
+  left: -48px;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0.01;
+  pointer-events: none;
+}
+body.shake { animation: screen-shake 180ms ease; }
+@keyframes screen-shake {
+  0%, 100% { transform: none; }
+  25% { transform: translateX(-3px); }
+  50% { transform: translateX(3px); }
+  75% { transform: translateX(-2px); }
+}
+body.time-low .timer-track { animation: timer-pulse 900ms ease-in-out infinite; }
+body.time-low #timer { color: #b15a4a; }
+@keyframes timer-pulse {
+  0%, 100% { transform: scaleX(1); filter: brightness(1); }
+  50% { transform: scaleX(1.02); filter: brightness(1.18); }
+}
+.floater { font-size: 18px; font-weight: 800; }
 .end-stats { color: var(--muted); }
 .end-dialog.record h2 { color: #b8862d; }
 @keyframes fire-bar {
@@ -220,7 +250,7 @@ body.css-cube #gl { display: none; }
 body.css-cube .perspective, body.css-cube .cube-shadow { visibility: visible; pointer-events: auto; }
 body.css-cube .cube-shadow { pointer-events: none; }
 .tilt, .cube { width: 100%; height: 100%; position: absolute; transform-style: preserve-3d; }
-.tilt { transform: rotateX(-8deg) rotateY(0deg); }
+.tilt { transform: rotateX(-15deg) rotateY(13deg); }
 .cube { transform: rotateY(0deg); }
 body.intro-spin .face .tile,
 body.intro-spin .face .target .goal,
@@ -329,7 +359,7 @@ body.tiles-in .face.is-active .target {
   transform: translateY(0) scale(1);
   transition: transform 140ms cubic-bezier(.2,.9,.3,1.2), background-color 200ms ease, color 120ms ease, opacity 120ms ease;
 }
-.tile .num { font-size: clamp(16px, calc(var(--cube-size) * 0.072), 28px); }
+.tile .num { display: inline-block; font-size: clamp(16px, calc(var(--cube-size) * 0.072), 28px); transition: transform 120ms ease; }
 .tile:active:not(:disabled), .tile.pressed {
   transform: translateY(4px) scale(0.98);
   box-shadow: 0 0 0 #0000, 0 1px 2px #6d625214;
@@ -337,9 +367,11 @@ body.tiles-in .face.is-active .target {
   transition-timing-function: ease-out;
 }
 .tile.selected {
-  transform: translateY(3px) scale(1);
-  box-shadow: 0 0 0 2.5px var(--face-edge), 0 1px 2px #6d625214;
+  transform: translateY(5px) scale(1.04);
+  background: color-mix(in srgb, var(--tile-bg), white 42%);
+  box-shadow: 0 0 0 3px var(--face-edge), 0 0 14px color-mix(in srgb, var(--face-edge), white 20%), 0 1px 2px #6d625214;
 }
+.tile.selected .num { transform: scale(1.12); }
 .tile.hinted { box-shadow: 0 0 0 2.5px var(--face-edge), 0 3px 0 #00000014; }
 .tile.hinted::after {
   content: "";
@@ -353,14 +385,24 @@ body.tiles-in .face.is-active .target {
   background: var(--face-edge);
 }
 .tile.locked, .tile.locked:active {
-  background: var(--grey);
-  color: var(--grey-ink);
-  box-shadow: none;
-  transform: translateY(3px);
+  background: color-mix(in srgb, var(--face-edge), #1a1814 62%);
+  color: #d7cfc3;
+  box-shadow: inset 0 3px 8px #00000055, inset 0 0 0 1px #00000022;
+  transform: translateY(5px) scale(0.94);
   cursor: default;
 }
 .tile.locked .num { opacity: 0; }
-.tile.locked .lock-icon { opacity: 1; }
+.tile.locked .lock-icon { opacity: 0; }
+.tile.locked .lock-count {
+  right: auto;
+  bottom: auto;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 12px;
+  color: #efe6d8;
+  opacity: 0.7;
+}
 .tile .lock-icon {
   position: absolute;
   width: 11px;
@@ -801,7 +843,7 @@ body.rules-open .hud { visibility: hidden; }
   .slide-copy { font-size: 16px; min-height: 0; }
   .primary, .skip-button { min-height: 44px; }
   .end-dialog #end-score { font-size: 44px; }
-  .menu-panel { gap: 6px; }
+  .menu-panel { gap: 5px; padding: 10px; }
 }
 
 @media (max-width: 380px) {
@@ -814,7 +856,8 @@ body.rules-open .hud { visibility: hidden; }
   .cartoon-pair .tap-a, .cartoon-pair .tap-b, .cartoon-pair .hand, .cartoon-pair .mini-bonus,
   .cartoon-lock .used, .cartoon-lock .wrong, .cartoon-lock .fresh, .cartoon-lock .hand, .cartoon-lock .mini-penalty,
   .mini-cube, .mini-side, .mini-timer i, .cartoon-turn .hand, .cartoon-turn .mini-best,
-  .coach-hand, .tip-art, .tile.coached, .menu-panel, body.tiles-in .face.is-active .tile, body.tiles-in .face.is-active .target { animation: none; }
+  .coach-hand, .tip-art, .tile.coached, .menu-panel, body.tiles-in .face.is-active .tile, body.tiles-in .face.is-active .target,
+  body.shake, body.time-low .timer-track, .combo-pop.show { animation: none; }
   body.intro-spin .face .tile,
   body.intro-spin .face .target .goal,
   body.intro-spin .face .target .op { opacity: 1; }

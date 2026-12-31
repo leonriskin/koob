@@ -37,6 +37,8 @@ test('reactor, lives, and burnout language are gone from the playable shell', as
   assert.ok(html.includes('data-slide="2"'));
   assert.ok(html.includes('id="skip-intro"'));
   assert.ok(html.includes('id="mode-daily"'));
+  assert.ok(html.includes('id="music-toggle"'));
+  assert.ok(html.includes('id="haptic-switch"'));
   assert.ok(html.includes('id="share"'));
   assert.ok(main.includes('navigator.share'));
   assert.ok(main.includes('isNewPlayer()'));

@@ -7,13 +7,16 @@ import {
   DirectionalLight,
   Group,
   HemisphereLight,
+  DoubleSide,
   Mesh,
+  MeshBasicMaterial,
   MeshStandardMaterial,
   PCFSoftShadowMap,
   PerspectiveCamera,
   PlaneGeometry,
   PMREMGenerator,
   Raycaster,
+  RingGeometry,
   Scene,
   ShadowMaterial,
   SRGBColorSpace,
@@ -27,8 +30,8 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 const FACE_COLOR = ['#2f8a57', '#2f6fbf', '#d07a22', '#7a4fb0'];
 const TILE_COLOR = ['#f4fff6', '#f3f8ff', '#fff8f1', '#faf6ff'];
 const INK = ['#145c34', '#164a86', '#8a4b10', '#4e2d7a'];
-const GREY = '#c5c0b8';
-const GREY_INK = '#6f6a63';
+const SOCKET = ['#143824', '#12304f', '#5c320e', '#2c1848'];
+const SOCKET_INK = '#f4efe6';
 const SPECIAL = { time: '⏱', freeze: '❄', star: '★', burst: '✹' };
 
 const FACE_ROT = [
@@ -112,19 +115,19 @@ export function createCubeView(canvas, options = {}) {
   renderer.setPixelRatio(Math.min(pixelCap, window.devicePixelRatio || 1));
   renderer.outputColorSpace = SRGBColorSpace;
   renderer.toneMapping = ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.04;
+  renderer.toneMappingExposure = 1.12;
   renderer.shadowMap.enabled = !quiet && !reduced;
   renderer.shadowMap.type = PCFSoftShadowMap;
   renderer.setClearColor(0x000000, 0);
 
   const scene = new Scene();
-  const camera = new PerspectiveCamera(32, 1, 0.1, 40);
-  camera.position.set(0, 0.18, 4.15);
+  const camera = new PerspectiveCamera(34, 1, 0.1, 40);
+  camera.position.set(0.15, 0.42, 4.35);
   camera.lookAt(0, 0, 0);
 
-  const hemi = new HemisphereLight(0xfff6ea, 0x8d9aab, 1.05);
-  const key = new DirectionalLight(0xfff4e5, 1.35);
-  key.position.set(2.4, 3.6, 3.2);
+  const hemi = new HemisphereLight(0xfff6ea, 0x6d7c90, 0.82);
+  const key = new DirectionalLight(0xfff1dc, 1.85);
+  key.position.set(2.8, 4.1, 2.6);
   key.castShadow = renderer.shadowMap.enabled;
   key.shadow.mapSize.set(quiet ? 512 : 1024, quiet ? 512 : 1024);
   key.shadow.camera.near = 0.5;
@@ -134,18 +137,23 @@ export function createCubeView(canvas, options = {}) {
   key.shadow.camera.top = 2.2;
   key.shadow.camera.bottom = -2.2;
   key.shadow.bias = -0.0008;
-  key.shadow.radius = 3;
-  const fill = new DirectionalLight(0xd7e4ff, 0.38);
-  fill.position.set(-2.6, 1.2, 1.4);
-  scene.add(hemi, key, fill);
+  key.shadow.radius = 4;
+  const fill = new DirectionalLight(0xd7e4ff, 0.28);
+  fill.position.set(-2.8, 0.8, 1.6);
+  const rim = new DirectionalLight(0xfff7ea, 0.95);
+  rim.position.set(-1.6, 2.2, -2.8);
+  scene.add(hemi, key, fill, rim);
 
   const pmrem = new PMREMGenerator(renderer);
   const env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   scene.environment = env;
   pmrem.dispose();
 
+  const REST_PITCH = -0.26;
+  const REST_YAW = 0.24;
   const root = new Group();
-  root.rotation.x = -0.08;
+  root.rotation.x = REST_PITCH;
+  root.rotation.y = REST_YAW;
   scene.add(root);
 
   const cubeGeo = new RoundedBoxGeometry(1.72, 1.72, 1.72, quiet ? 3 : 5, 0.10);
@@ -153,17 +161,18 @@ export function createCubeView(canvas, options = {}) {
   const cubeMat = new MeshStandardMaterial({
     color: 0xffffff,
     vertexColors: true,
-    roughness: 0.4,
-    metalness: 0.03,
-    envMapIntensity: 0.32
+    roughness: 0.28,
+    metalness: 0.08,
+    envMapIntensity: 0.62
   });
   const body = new Mesh(cubeGeo, cubeMat);
   body.castShadow = renderer.shadowMap.enabled;
   body.receiveShadow = true;
   root.add(body);
 
-  const tileGeo = new RoundedBoxGeometry(1, 1, 0.16, 2, 0.18);
+  const tileGeo = new RoundedBoxGeometry(1, 1, 0.28, 2, 0.16);
   const labelGeo = new PlaneGeometry(1, 1);
+  const ringGeo = new RingGeometry(0.50, 0.60, 28);
 
   const faces = [];
   for (let f = 0; f < 4; f++) {
@@ -175,10 +184,10 @@ export function createCubeView(canvas, options = {}) {
 
   const ground = new Mesh(
     new PlaneGeometry(8, 8),
-    new ShadowMaterial({ opacity: 0.12 })
+    new ShadowMaterial({ opacity: 0.22 })
   );
   ground.rotation.x = -Math.PI / 2;
-  ground.position.y = -1.18;
+  ground.position.y = -1.22;
   ground.receiveShadow = true;
   scene.add(ground);
 
@@ -187,13 +196,14 @@ export function createCubeView(canvas, options = {}) {
     new MeshStandardMaterial({
       color: 0x8a7a64,
       transparent: true,
-      opacity: 0.10,
+      opacity: 0.18,
       roughness: 1,
       depthWrite: false
     })
   );
   blob.rotation.x = -Math.PI / 2;
-  blob.position.y = -1.16;
+  blob.position.y = -1.20;
+  blob.scale.set(1.15, 1.2, 1);
   scene.add(blob);
 
   const raycaster = new Raycaster();
@@ -268,9 +278,18 @@ export function createCubeView(canvas, options = {}) {
       metalness: 0,
       depthWrite: false
     }));
-    label.position.z = 0.09;
+    label.position.z = 0.16;
     label.raycast = () => {};
-    mesh.add(label);
+    const ring = new Mesh(ringGeo, new MeshBasicMaterial({
+      color: FACE_COLOR[faceIndex],
+      transparent: true,
+      opacity: 0,
+      side: DoubleSide,
+      depthWrite: false
+    }));
+    ring.position.z = 0.17;
+    ring.raycast = () => {};
+    mesh.add(label, ring);
     mesh.userData = {
       face: faceIndex,
       index: 0,
@@ -280,7 +299,11 @@ export function createCubeView(canvas, options = {}) {
       pop: 1,
       popDelay: 0,
       shake: 0,
-      label
+      selected: false,
+      locked: false,
+      rise: 1,
+      label,
+      ring
     };
     return mesh;
   }
@@ -299,8 +322,8 @@ export function createCubeView(canvas, options = {}) {
       const tile = makeTile(faceIndex);
       const col = i % size;
       const row = Math.floor(i / size);
-      tile.position.set(origin + col * (cell + gap), -(origin + row * (cell + gap)), 0.898);
-      tile.scale.set(cell, cell, 0.18);
+      tile.position.set(origin + col * (cell + gap), -(origin + row * (cell + gap)), 0.91);
+      tile.scale.set(cell, cell, 0.28);
       tile.userData.index = i;
       tile.userData.cell = cell;
       tile.userData.baseX = tile.position.x;
@@ -345,30 +368,47 @@ export function createCubeView(canvas, options = {}) {
           text = String(data.target);
           sub = ['+', '−', '×', '÷'][f];
         } else if (locked) {
-          color = GREY;
-          ink = GREY_INK;
-          text = String(record.value);
+          color = SOCKET[f];
+          ink = SOCKET_INK;
+          text = '';
           sub = String(Math.max(0, record.lockUntil - game.correct));
         } else {
           text = String(record.value);
           if (showSpecial) sub = SPECIAL[record.special] || '';
           if (coached) color = '#ffe08a';
+          else if (selected) color = '#e7f6ea';
         }
+        const wasLocked = tile.userData.locked;
         tile.material.color.set(color);
+        tile.material.roughness = locked ? 0.92 : selected ? 0.22 : 0.34;
         tile.material.emissive.set(selected || hinted || coached ? FACE_COLOR[f] : '#000000');
         tile.userData.coached = coached;
-        tile.material.emissiveIntensity = coached ? 0.85 : selected ? 0.55 : hinted ? 0.32 : 0;
-        tile.userData.text = text;
-        setLabel(tile, f, text, ink, sub);
+        tile.userData.selected = selected && !locked;
+        tile.material.emissiveIntensity = coached ? 0.85 : selected ? 0.72 : hinted ? 0.32 : 0;
+        tile.userData.ring.material.opacity = selected && !locked ? 0.95 : 0;
+        tile.userData.ring.material.color.set(FACE_COLOR[f]);
+        tile.userData.text = locked ? '' : text;
+        tile.userData.count = locked ? sub : '';
+        setLabel(tile, f, locked ? sub : text, ink, '');
+        tile.userData.label.scale.setScalar(selected && !locked ? 1.16 : locked ? 0.78 : 1);
+        if (wasLocked && !locked && !isCenter) {
+          tile.userData.rise = 0.15;
+          tile.userData.pop = 0.55;
+          tile.userData.popStart = performance.now();
+        }
         tile.userData.locked = locked;
         tile.userData.center = isCenter;
+        if (selected && !locked) tile.userData.pressTarget = 1;
+        else if (!tile.userData.held) tile.userData.pressTarget = 0;
         const shown = tilesVisible && !introHide;
         const pop = shown ? tile.userData.pop : 0;
         const press = tile.userData.press;
         const cell = tile.userData.cell;
-        tile.scale.set(cell * Math.max(0.001, pop), cell * Math.max(0.001, pop), 0.18);
-        tile.position.z = 0.898 - press * 0.03;
+        const squash = 1 - press * 0.08;
+        tile.scale.set(cell * Math.max(0.001, pop) * squash * (selected && !locked ? 0.96 : 1), cell * Math.max(0.001, pop) * squash * (selected && !locked ? 0.96 : 1), locked ? 0.08 : 0.28);
+        tile.position.z = (locked ? 0.868 : 0.91) - press * 0.028;
         tile.userData.label.visible = shown && pop > 0.55;
+        tile.raycast = locked ? () => {} : Mesh.prototype.raycast;
       }
     }
     requestDraw();
@@ -420,24 +460,35 @@ export function createCubeView(canvas, options = {}) {
           if (u.pop < 1) moving = true;
           else u.pop = 1;
         }
+        if (u.rise < 1) {
+          u.rise = Math.min(1, u.rise + dt * 4.4);
+          moving = true;
+        }
         if (u.coached) {
           tile.material.emissiveIntensity = 0.55 + 0.45 * (0.5 + 0.5 * Math.sin(now / 160));
-          const pulse = 1 + 0.06 * (0.5 + 0.5 * Math.sin(now / 160));
-          const pop = introHide || !tilesVisible ? 0 : u.pop;
-          tile.scale.set(u.cell * Math.max(0.001, pop) * pulse, u.cell * Math.max(0.001, pop) * pulse, 0.18);
           moving = true;
         }
         if (tile.visible) {
           const wobble = u.shake > 0 ? Math.sin(u.shake * 40) * 0.03 : 0;
           const pop = introHide || !tilesVisible ? 0 : u.pop;
-          tile.scale.set(u.cell * Math.max(0.001, pop), u.cell * Math.max(0.001, pop), 0.18);
+          const pulse = u.coached ? 1 + 0.06 * (0.5 + 0.5 * Math.sin(now / 160)) : 1;
+          const squash = 1 - u.press * 0.08;
+          const rise = u.locked ? 1 : (u.rise || 1);
+          const held = u.selected && !u.locked ? 0.96 : 1;
+          tile.scale.set(
+            u.cell * Math.max(0.001, pop) * squash * pulse * rise * held,
+            u.cell * Math.max(0.001, pop) * squash * pulse * rise * held,
+            u.locked ? 0.08 : 0.28
+          );
           tile.position.x = tile.userData.baseX + wobble;
-          tile.position.z = 0.898 - u.press * 0.03;
+          tile.position.z = (u.locked ? 0.868 : 0.91) - u.press * 0.028;
           u.label.visible = !introHide && tilesVisible && u.pop > 0.55;
+          u.ring.visible = Boolean(u.selected);
         }
       }
     }
-    root.rotation.y = yaw;
+    root.rotation.x = REST_PITCH;
+    root.rotation.y = yaw + REST_YAW;
     renderer.render(scene, camera);
     if (anim && !introClock) {
       introClock = performance.now();
@@ -459,9 +510,9 @@ export function createCubeView(canvas, options = {}) {
     renderer.setSize(viewW, viewH, false);
     camera.aspect = viewW / viewH;
     const fov = camera.fov * Math.PI / 180;
-    const face = 1.70;
+    const face = 1.92;
     const dist = (face * viewH) / (cubePx * 2 * Math.tan(fov / 2));
-    camera.position.set(0, 0.22, dist + 0.9);
+    camera.position.set(0.06, 0.40, dist + 1.08);
     camera.lookAt(0, 0.02, 0);
     camera.updateProjectionMatrix();
     requestDraw();
@@ -545,8 +596,16 @@ export function createCubeView(canvas, options = {}) {
 
   function press(face, index, down) {
     const tile = faces[face]?.tiles[index];
-    if (!tile) return;
-    tile.userData.pressTarget = down ? 1 : 0;
+    if (!tile || tile.userData.locked || tile.userData.center) return;
+    tile.userData.held = down;
+    if (down) {
+      tile.userData.press = Math.max(tile.userData.press, 0.86);
+      tile.userData.pressVel = 0;
+      tile.userData.pressTarget = 1;
+    } else if (!tile.userData.selected) {
+      tile.userData.pressTarget = 0;
+    }
+    options.onPress?.(face, index, down);
     requestDraw();
   }
 
@@ -593,7 +652,7 @@ export function createCubeView(canvas, options = {}) {
     let best = -1;
     let bestDist = 28;
     for (const tile of faces[displayed].tiles) {
-      if (!tile.visible || tile.userData.center) continue;
+      if (!tile.visible || tile.userData.center || tile.userData.locked) continue;
       const box = project(displayed, tile.userData.index);
       if (!box) continue;
       const dx = clientX - box.x;
@@ -610,7 +669,7 @@ export function createCubeView(canvas, options = {}) {
 
   function snapshot(displayed) {
     const face = faces[displayed];
-    const tile = face?.tiles.find(t => t.visible && !t.userData.center && t.userData.label.visible);
+    const tile = face?.tiles.find(t => t.visible && !t.userData.center && !t.userData.locked && t.userData.label.visible);
     const goal = face?.tiles.find(t => t.userData.center);
     const box = tile ? project(displayed, tile.userData.index) : null;
     return {
@@ -619,8 +678,9 @@ export function createCubeView(canvas, options = {}) {
       tileVisible: Boolean(box && box.w >= 24),
       tileW: box ? Math.round(box.w) : 0,
       tileH: box ? Math.round(box.h) : 0,
-      selected: face ? face.tiles.filter(t => t.material.emissiveIntensity > 0.2).length : 0,
-      coached: face ? face.tiles.filter(t => t.material.emissiveIntensity > 0.15).length : 0
+      selected: face ? face.tiles.filter(t => t.userData.selected).length : 0,
+      locked: face ? face.tiles.filter(t => t.userData.locked).length : 0,
+      coached: face ? face.tiles.filter(t => t.userData.coached).length : 0
     };
   }
 
@@ -634,6 +694,7 @@ export function createCubeView(canvas, options = {}) {
       for (const tile of faces[f].tiles) {
         const i = tile.userData.index;
         if (i === game.center) tile.userData.text = String(data.target);
+        else if (data.tiles[i] && data.tiles[i].lockUntil > game.correct) tile.userData.text = '';
         else tile.userData.text = data.tiles[i] ? String(data.tiles[i].value) : '';
       }
     }

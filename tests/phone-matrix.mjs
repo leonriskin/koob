@@ -61,7 +61,9 @@ async function pageState(page) {
       size: document.body.dataset.size,
       overflow: getComputedStyle(document.body).overflow,
       selected: webgl ? (snap?.selected || 0) : document.querySelectorAll('.face.is-active .tile.selected').length,
-      coached: webgl ? (snap?.coached || 0) : document.querySelectorAll('.face.is-active .tile.coached').length
+      locked: webgl ? (snap?.locked || 0) : document.querySelectorAll('.face.is-active .tile.locked').length,
+      coached: webgl ? (snap?.coached || 0) : document.querySelectorAll('.face.is-active .tile.coached').length,
+      music: Boolean(document.querySelector('#music-toggle'))
     };
   });
 }
@@ -130,6 +132,7 @@ for (const [engineName, engine] of [['webkit', webkit], ['chromium', chromium]])
     else if (!state.controlsVisible) fail(results, label, 'controls off screen');
     else if (state.size === '7' && Math.min(state.tileW, state.tileH) < 44) fail(results, label, '7x7 tiles under 44px');
     else if (selected < 1) fail(results, label, 'tile tap did not select');
+    else if (!state.music) fail(results, label, 'music toggle missing');
     else pass(results, label);
     await context.close();
   }
@@ -259,6 +262,7 @@ for (const [engineName, engine] of [['webkit', webkit], ['chromium', chromium]])
     await tipUnlock.page.locator('#tip-ok').tap();
     await tipUnlock.page.waitForTimeout(200);
   }
+  const sockets = await tipUnlock.page.evaluate(() => window.koobView?.snapshot(window.koob.faceIndex)?.locked || document.querySelectorAll('.face.is-active .tile.locked').length);
   const unlocked = await tipUnlock.page.evaluate(() => {
     const game = window.koob;
     const face = game.face;
@@ -275,6 +279,7 @@ for (const [engineName, engine] of [['webkit', webkit], ['chromium', chromium]])
   if (!tipShown) fail(results, engineName + ' tip unlock', 'combo tip did not open');
   else if (tipTimer !== tipTimerLater) fail(results, engineName + ' tip unlock', 'timer ran while the tip was open');
   else if (selectedAfterTip == null) fail(results, engineName + ' tip unlock', 'tiles stayed blocked after the tip');
+  else if (sockets < 2) fail(results, engineName + ' tip unlock', 'solved tiles did not become sockets');
   else pass(results, engineName + ' tip unlock');
   await tipUnlock.context.close();
 

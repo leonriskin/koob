@@ -76,12 +76,45 @@ export function createEffects(canvas) {
     spawn(8, '#f4efe6', origin, 90, 0.7, 2.4);
   }
 
-  function confetti() {
+  function burst(origin, color = '#e0b15a') {
+    spawn(14, color, origin, 120, 0.55, 3.6);
+    spawn(6, '#fffdf8', origin, 70, 0.4, 2.2);
+  }
+
+  function celebrate(kind = 'start') {
+    const rect = canvas.getBoundingClientRect();
     const colors = ['#2f8a57', '#2f6fbf', '#d07a22', '#7a4fb0', '#e0b15a'];
-    for (let burst = 0; burst < 3; burst++) {
-      const origin = { x: canvas.getBoundingClientRect().left + w * (0.25 + burst * 0.25), y: canvas.getBoundingClientRect().top + h * 0.28 };
-      spawn(12, colors[burst % colors.length], origin, 160, 1.2, 4);
+    const shots = kind === 'record' ? 6 : kind === 'start' ? 3 : 4;
+    for (let i = 0; i < shots; i++) {
+      const origin = {
+        x: rect.left + w * (0.18 + (i % 3) * 0.32),
+        y: rect.top + h * (0.22 + (i % 2) * 0.16)
+      };
+      spawn(kind === 'record' ? 16 : 12, colors[i % colors.length], origin, kind === 'record' ? 190 : 150, kind === 'record' ? 1.25 : 0.9, 3.8);
     }
+  }
+
+  function pairLine(a, b, color = '#2f8a57') {
+    if (quiet || document.hidden || !a || !b) return;
+    const rect = canvas.getBoundingClientRect();
+    particles.push({
+      line: true,
+      x: a.x - rect.left,
+      y: a.y - rect.top,
+      x2: b.x - rect.left,
+      y2: b.y - rect.top,
+      age: 0,
+      life: 0.42,
+      color
+    });
+    if (!raf) {
+      last = performance.now();
+      raf = requestAnimationFrame(tick);
+    }
+  }
+
+  function confetti() {
+    celebrate('record');
   }
 
   function tick(now) {
@@ -96,6 +129,18 @@ export function createEffects(canvas) {
     for (const p of particles) {
       p.age += dt;
       if (p.age >= p.life) continue;
+      if (p.line) {
+        const t = p.age / p.life;
+        ctx.globalAlpha = 1 - t;
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = 3.5;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.quadraticCurveTo((p.x + p.x2) / 2, Math.min(p.y, p.y2) - 18, p.x2, p.y2);
+        ctx.stroke();
+        continue;
+      }
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.vy += 90 * dt;
@@ -120,6 +165,9 @@ export function createEffects(canvas) {
   return {
     sparks,
     fireworks,
+    burst,
+    celebrate,
+    pairLine,
     confetti,
     setQuiet,
     get quiet() { return quiet; },
