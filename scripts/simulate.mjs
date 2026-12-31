@@ -1,4 +1,4 @@
-// Monte Carlo of Koob v0.5.2 using the real game rules.
+// Monte Carlo of Koob v0.6.0 using the real game rules.
 import { KoobGame, findSolution } from '../src/game.js';
 import { CONFIG } from '../src/config.js';
 

@@ -30,7 +30,14 @@ export function createEffects(canvas) {
 
   function setQuiet(on) {
     quiet = Boolean(on) || reduced.matches;
-    if (quiet) clear();
+    if (quiet) stop();
+  }
+
+  function stop() {
+    cancelAnimationFrame(raf);
+    raf = 0;
+    particles = [];
+    clearCanvas();
   }
 
   function spawn(count, color, origin, speed, life, size) {
@@ -79,7 +86,7 @@ export function createEffects(canvas) {
 
   function tick(now) {
     if (document.hidden || quiet) {
-      clear();
+      stop();
       return;
     }
     const dt = Math.min(0.035, (now - last) / 1000);
@@ -116,12 +123,7 @@ export function createEffects(canvas) {
     confetti,
     setQuiet,
     get quiet() { return quiet; },
-    pause() { clear(); },
-    clear() {
-      cancelAnimationFrame(raf);
-      raf = 0;
-      particles = [];
-      clearCanvas();
-    }
+    pause() { stop(); },
+    clear() { stop(); }
   };
 }

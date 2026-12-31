@@ -8,10 +8,10 @@ test('HTML and every browser runtime module use the same asset version', async (
   const html = await read('index.html');
   const main = await read('src/main.js');
   assert.ok(html.includes('KOOB v' + version));
-  for (const path of ['style.css', 'main.js']) assert.ok(html.includes('./src/' + path + '?v=' + version + '"'));
-  for (const path of ['game.js', 'config.js', 'effects.js', 'audio.js', 'ads.js']) {
-    assert.ok(main.includes("'./" + path + '?v=' + version + "'"));
-  }
+  for (const path of ['style.css', 'koob.js']) assert.ok(html.includes('./src/' + path + '?v=' + version + '"'));
+  const bundle = await read('src/koob.js');
+  assert.ok(bundle.includes('RoundedBoxGeometry') || bundle.length > 1000);
+  assert.ok(main.includes("from './cube3d.js'"));
   assert.ok(html.includes('user-scalable=no'));
   assert.equal(html.includes('https://'), false);
 });
@@ -25,6 +25,10 @@ test('reactor, lives, and burnout language are gone from the playable shell', as
   }
   assert.ok(html.includes('show-intro'));
   assert.ok(html.includes('How to play'));
+  assert.ok(html.includes('id="menu-button"'));
+  assert.ok(html.includes('id="menu"'));
+  assert.equal(html.includes('class="dock"'), false);
+  assert.ok(html.includes('id="timer">2:00'));
   assert.ok(html.includes('Watch the slides'));
   assert.ok(html.includes('id="coach"'));
   assert.ok(html.includes('id="replay-tips"'));
@@ -40,6 +44,10 @@ test('reactor, lives, and burnout language are gone from the playable shell', as
   assert.ok(main.includes("$('again').addEventListener('click', reset)"));
   assert.ok(main.includes('showInterstitialAd'));
   assert.ok(main.includes('setTimeout(clockTick, 100)'));
+  assert.ok(main.includes('playLoadIntro'));
+  assert.ok(html.includes('cube-sized'));
+  assert.ok(main.includes("classList.add('css-cube')"));
+  assert.ok(main.includes('view?.prepare()'));
   assert.equal(main.includes('requestAnimationFrame(tick)'), false);
   assert.equal(html.includes('See the four colors'), false);
 });

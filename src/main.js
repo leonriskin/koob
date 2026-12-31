@@ -1,8 +1,9 @@
-import { KoobGame, OPERATIONS, findSolution } from './game.js?v=0.5.2';
-import { CONFIG, maxBoardSizeFor, utcDateKey, dailyNumber, dailySeed, mulberry32 } from './config.js?v=0.5.2';
-import { createEffects } from './effects.js?v=0.5.2';
-import { createAudio } from './audio.js?v=0.5.2';
-import { createAds } from './ads.js?v=0.5.2';
+import { KoobGame, OPERATIONS, findSolution } from './game.js';
+import { CONFIG, maxBoardSizeFor, utcDateKey, dailyNumber, dailySeed, mulberry32 } from './config.js';
+import { createEffects } from './effects.js';
+import { createAudio } from './audio.js';
+import { createAds } from './ads.js';
+import { createCubeView } from './cube3d.js';
 
 const $ = id => document.getElementById(id);
 const bestKey = 'koob.personalBest.v1';
@@ -88,6 +89,8 @@ const cube = $('cube');
 const tilt = $('tilt');
 const perspective = $('perspective');
 const shadow = $('cube-shadow');
+const gl = $('gl');
+let view = null;
 const rules = $('rules');
 const intro = $('intro');
 const end = $('end');
@@ -96,6 +99,7 @@ const effect = createEffects($('effects'));
 const audio = createAudio();
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 let reducedEffects = reduced.matches;
+let introPlaying = true;
 let clockTimer = 0;
 let lastTimerText = '';
 let lastTimerScale = -1;
@@ -116,7 +120,10 @@ let pendingTurn = null;
 let veiledSpecial = null;
 let tipQueue = [];
 let tipOpen = false;
+let tipOpenedAt = 0;
 let tipReplay = false;
+let menuOpen = false;
+let busySince = 0;
 const tipsKey = 'koob.tips.v1';
 const TIPS = {
   subtract: ['Subtract', '−', 'Tap the first number, then the number you take away.'],
@@ -161,6 +168,7 @@ function createPanels() {
         const t = document.createElement('div');
         t.className = 'target';
         t.dataset.index = i;
+        t.style.setProperty('--tile-i', String(i));
         t.innerHTML = '<span class="op"></span><span class="goal"></span>';
         panel.append(t);
         continue;
@@ -169,6 +177,7 @@ function createPanels() {
       b.type = 'button';
       b.className = 'tile';
       b.dataset.index = i;
+      b.style.setProperty('--tile-i', String(i));
       b.innerHTML = '<span class="num"></span><span class="lock-icon" aria-hidden="true"></span><span class="lock-count" aria-hidden="true"></span><span class="bonus-mark"></span>';
       b.addEventListener('pointerdown', () => {
         if (!b.disabled) b.classList.add('pressed');
@@ -177,7 +186,7 @@ function createPanels() {
       b.addEventListener('pointerup', release);
       b.addEventListener('pointerleave', release);
       b.addEventListener('click', () => {
-        if (!busy && f === displayed && f === game.faceIndex) choose(i);
+        if (!busy && !introPlaying && !menuOpen && f === displayed && f === game.faceIndex) choose(i);
       });
       panel.append(b);
     }
@@ -251,6 +260,7 @@ function renderFaces() {
       child.setAttribute('aria-label', locked ? 'Locked tile, opens in ' + left + ' moves' : tile.value + (tile.special ? ' special ' + tile.special : '') + (hinted ? ' hint' : '') + (selected ? ' selected' : ''));
     }
   }
+  view?.sync(game, displayed, coachPair, veiledSpecial);
 }
 
 function renderTimer() {
@@ -276,7 +286,7 @@ function renderHUD() {
   $('mode-daily').setAttribute('aria-pressed', String(mode === 'daily'));
   $('mode-daily').textContent = 'Daily #' + dailyNumber();
   $('hint-count').textContent = game.hints;
-  $('hint').disabled = busy || tipOpen || Boolean(coachPair) || game.over || game.hints === 0 || game.hinted !== null || rules.open || intro.open;
+  $('hint').disabled = busy || tipOpen || menuOpen || Boolean(coachPair) || game.over || game.hints === 0 || game.hinted !== null || rules.open || intro.open;
   $('sound-toggle').textContent = audio.soundOn ? 'Sound on' : 'Sound off';
   $('sound-toggle').setAttribute('aria-pressed', String(audio.soundOn));
   $('haptic-toggle').textContent = audio.hapticOn ? 'Vibration on' : 'Vibration off';
@@ -284,13 +294,15 @@ function renderHUD() {
 }
 
 function syncAwayFaces(yaw) {
+  const hide = introPlaying ? -0.82 : -0.15;
   for (const [i, panel] of panels.entries()) {
     const world = (yaw + i * 90) * Math.PI / 180;
-    panel.classList.toggle('is-away', Math.cos(world) < -0.15);
+    panel.classList.toggle('is-away', Math.cos(world) < hide);
   }
 }
 
 function boardRendered() {
+  if (view) return view.hasVisibleTiles(displayed);
   const face = panels[displayed];
   if (!face) return false;
   const tile = [...face.querySelectorAll('.tile')].find(node => !node.classList.contains('absent'));
@@ -315,19 +327,24 @@ function fitLayout() {
   const stage = $('stage');
   const width = stage.clientWidth || window.innerWidth;
   const height = stage.clientHeight || Math.round(viewportHeight() * 0.52);
-  cubePx = Math.max(160, Math.floor(Math.min(width * 0.84, height * 0.78)));
+  const fitted = Math.max(160, Math.floor(Math.min(width * 0.96, height * 0.94, 440)));
+  cubePx = fitted;
   document.documentElement.style.setProperty('--cube-size', cubePx + 'px');
-  const face = document.querySelector('.face-add');
-  if (!face) return;
-  const rect = face.getBoundingClientRect();
-  const box = stage.getBoundingClientRect();
-  const overflowX = Math.max(0, box.left + 4 - rect.left, rect.right - (box.right - 4));
-  const overflowY = Math.max(0, box.top + 2 - rect.top, rect.bottom - (box.bottom - 2));
-  const overflow = Math.max(overflowX, overflowY);
-  if (overflow > 1 && cubePx > 160) {
-    cubePx = Math.max(160, Math.floor(cubePx - overflow - 2));
-    document.documentElement.style.setProperty('--cube-size', cubePx + 'px');
+  if (!view) {
+    const face = document.querySelector('.face-add');
+    if (face) {
+      const rect = face.getBoundingClientRect();
+      const box = stage.getBoundingClientRect();
+      const overflowX = Math.max(0, box.left + 4 - rect.left, rect.right - (box.right - 4));
+      const overflowY = Math.max(0, box.top + 2 - rect.top, rect.bottom - (box.bottom - 2));
+      const overflow = Math.max(overflowX, overflowY);
+      if (overflow > 1 && cubePx > 160) {
+        cubePx = Math.max(160, Math.floor(cubePx - overflow - 2));
+        document.documentElement.style.setProperty('--cube-size', cubePx + 'px');
+      }
+    }
   }
+  view?.resize(cubePx);
 }
 
 function render() {
@@ -373,6 +390,10 @@ function celebrate(milestone) {
 }
 
 function midpoint(el) {
+  if (view && el && el.dataset && el.dataset.index) {
+    const box = view.tileRect(displayed, Number(el.dataset.index));
+    if (box) return { x: box.x, y: box.y };
+  }
   const r = el.getBoundingClientRect();
   return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
 }
@@ -416,7 +437,14 @@ function placeCoachHand(step) {
   const hand = $('coach-hand');
   const pair = coachPair;
   if (!pair) return;
-  const tile = panels[displayed].children[pair[step % 2]];
+  const index = pair[step % 2];
+  const box = view?.tileRect(displayed, index);
+  if (box) {
+    hand.style.left = box.left + box.w * 0.45 + 'px';
+    hand.style.top = box.top + box.h * 0.35 + 'px';
+    return;
+  }
+  const tile = panels[displayed].children[index];
   if (!tile) return;
   const rect = tile.getBoundingClientRect();
   hand.style.left = rect.left + rect.width * 0.45 + 'px';
@@ -455,10 +483,12 @@ function showNextTip() {
   const tip = TIPS[id];
   if (!tip) return showNextTip();
   tipOpen = true;
+  tipOpenedAt = performance.now();
   $('tip-title').textContent = tip[0];
   $('tip-art').textContent = tip[1];
   $('tip-copy').textContent = tip[2];
   ads.gameplayStop();
+  renderFaces();
   if (!$('tip').open) $('tip').showModal();
 }
 
@@ -466,10 +496,11 @@ function queueTip(id) {
   if (!TIPS[id] || tipQueue.includes(id)) return;
   if (!tipReplay && tipSeen(id)) return;
   tipQueue.push(id);
-  showNextTip();
+  later(() => showNextTip(), 280);
 }
 
 function closeTip() {
+  if (tipOpen && performance.now() - tipOpenedAt < 420) return;
   const id = Object.keys(TIPS).find(key => TIPS[key][0] === $('tip-title').textContent);
   if (id) markTip(id);
   if ($('tip').open) $('tip').close();
@@ -494,11 +525,21 @@ function closeTip() {
     pendingTurn = null;
     turn(move);
   }
+  render();
+}
+
+function inputBlocked() {
+  return busy || introPlaying || tipOpen || tipQueue.length > 0 || menuOpen || Boolean(coachPair) || rules.open || intro.open || end.open || game.over;
+}
+
+function setBusy(on) {
+  busy = Boolean(on);
+  busySince = busy ? performance.now() : 0;
 }
 
 function choose(index) {
   audio.unlock();
-  if (tipOpen) return;
+  if (tipOpen || tipQueue.length || busy || introPlaying || menuOpen) return;
   if (coachPair && index !== coachPair[0] && index !== coachPair[1]) {
     $('coach-caption').textContent = 'Tap the two glowing tiles.';
     return;
@@ -534,6 +575,7 @@ function choose(index) {
   if (event.type === 'swap') {
     audio.tap();
     els.forEach(el => el.classList.add('shake'));
+    view?.shake(displayed, event.indices);
     later(() => els.forEach(el => el.classList.remove('shake')), 240);
     $('equation').textContent = 'Swap the order';
     render();
@@ -543,16 +585,17 @@ function choose(index) {
   if (event.type === 'wrong') {
     audio.wrong();
     els.forEach(el => el.classList.add('shake'));
+    view?.shake(displayed, event.indices);
     later(() => els.forEach(el => el.classList.remove('shake')), 240);
     if (event.penalty) showDelta('−' + event.penalty + ' s', true);
     saveBest();
     render();
     if (event.turn) {
-      busy = true;
+      setBusy(true);
       renderFaces();
       later(() => beginTurn(event.turn), reduced.matches ? 80 : CONFIG.rotateDelayMs);
     } else if (event.over) {
-      busy = true;
+      setBusy(true);
       later(showEnd, 420);
     }
     return;
@@ -563,6 +606,7 @@ function choose(index) {
   if (event.size !== builtSize) render();
   const live = panels[displayed];
   els.forEach(el => el.classList.add('pop'));
+  view?.popTiles(displayed, event.indices);
   later(() => els.forEach(el => el.classList.remove('pop')), 320);
   if (!game.zen) showDelta('+' + event.shownAdded + ' s');
   if (event.grown?.length) {
@@ -608,7 +652,7 @@ function choose(index) {
   if (game.streak === 5 || game.streak === 10 || game.streak === 15) audio.correct(game.streak + 2);
   render();
   if (event.turn) {
-    busy = true;
+    setBusy(true);
     renderFaces();
     later(() => beginTurn(event.turn), reduced.matches ? 80 : CONFIG.rotateDelayMs);
   }
@@ -629,6 +673,68 @@ function beginTurn(move) {
 function easeInOut(t) {
   return t < 0.5 ? 2 * t * t : 1 - ((-2 * t + 2) ** 2) / 2;
 }
+function easeOutCubic(t) {
+  return 1 - (1 - t) ** 3;
+}
+function introAngle(t) {
+  if (t < 0.84) return -368 * easeOutCubic(t / 0.84);
+  return -368 + 8 * easeOutCubic((t - 0.84) / 0.16);
+}
+
+function finishLoadIntro() {
+  if (!document.body.classList.contains('intro-spin')) return;
+  introPlaying = false;
+  angle = 0;
+  cube.style.transform = 'rotateY(0deg)';
+  syncAwayFaces(0);
+  document.body.classList.remove('intro-spin');
+  document.body.classList.add('tiles-in');
+  const tiles = game.boardSize * game.boardSize;
+  const popMs = view || reduced.matches ? 0 : 280 + tiles * 25;
+  later(() => {
+    document.body.classList.remove('tiles-in');
+    if (isNewPlayer()) startCoach();
+    else ads.gameplayStart();
+    startClock();
+    watchFrameRate();
+  }, popMs);
+}
+
+function playLoadIntro() {
+  introPlaying = true;
+  document.body.classList.add('intro-spin');
+  document.body.classList.remove('tiles-in');
+  if (view) {
+    view.playIntro(() => finishLoadIntro());
+    return;
+  }
+  if (reduced.matches) {
+    finishLoadIntro();
+    return;
+  }
+  const duration = 900;
+  const start = performance.now();
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    finishLoadIntro();
+  };
+  const fallback = setTimeout(finish, duration + 180);
+  function frame(now) {
+    if (done) return;
+    const t = Math.min(1, (now - start) / duration);
+    const current = introAngle(t);
+    cube.style.transform = 'rotateY(' + current + 'deg)';
+    syncAwayFaces(current);
+    if (t < 1) requestAnimationFrame(frame);
+    else {
+      clearTimeout(fallback);
+      finish();
+    }
+  }
+  requestAnimationFrame(frame);
+}
 
 function turn(move) {
   const steps = move.steps || 1;
@@ -639,29 +745,16 @@ function turn(move) {
   const outgoing = panels[displayed];
   outgoing.classList.add('is-outgoing');
   audio.whoosh();
-  busy = true;
+  setBusy(true);
 
-  function frame(now) {
-    const t = Math.min(1, (now - start) / duration);
-    const eased = reduced.matches ? t : easeInOut(t);
-    const overshoot = reduced.matches ? 0 : Math.sin(Math.min(1, t) * Math.PI) * -2.5;
-    const current = from + (to - from) * eased + overshoot;
-    cube.style.transform = 'rotateY(' + current + 'deg)';
-    syncAwayFaces(current);
-    const pull = reduced.matches ? 1 : 1 - (1 - CONFIG.cameraPullScale) * Math.sin(t * Math.PI);
-    perspective.style.transform = 'scale(' + pull + ')';
-    shadow.style.transform = 'translateX(' + (6 + Math.sin(t * Math.PI) * 8) + '%) scaleX(' + (1 + Math.sin(t * Math.PI) * 0.18) + ')';
-    if (t < 1) {
-      requestAnimationFrame(frame);
-      return;
-    }
+  const finishTurn = () => {
     angle = to;
     cube.style.transform = 'rotateY(' + angle + 'deg)';
     perspective.style.transform = 'scale(1)';
     shadow.style.transform = 'translateX(6%)';
     outgoing.classList.remove('is-outgoing');
     displayed = move.to;
-    busy = false;
+    setBusy(false);
     audio.settle();
     $('equation').textContent = '';
     render();
@@ -679,6 +772,28 @@ function turn(move) {
       }, 280);
     }
     if (game.over) showEnd();
+  };
+
+  if (view) {
+    view.rotateTo(to * Math.PI / 180, duration, finishTurn);
+    return;
+  }
+
+  function frame(now) {
+    const t = Math.min(1, (now - start) / duration);
+    const eased = reduced.matches ? t : easeInOut(t);
+    const overshoot = reduced.matches ? 0 : Math.sin(Math.min(1, t) * Math.PI) * -2.5;
+    const current = from + (to - from) * eased + overshoot;
+    cube.style.transform = 'rotateY(' + current + 'deg)';
+    syncAwayFaces(current);
+    const pull = reduced.matches ? 1 : 1 - (1 - CONFIG.cameraPullScale) * Math.sin(t * Math.PI);
+    perspective.style.transform = 'scale(' + pull + ')';
+    shadow.style.transform = 'translateX(' + (6 + Math.sin(t * Math.PI) * 8) + '%) scaleX(' + (1 + Math.sin(t * Math.PI) * 0.18) + ')';
+    if (t < 1) {
+      requestAnimationFrame(frame);
+      return;
+    }
+    finishTurn();
   }
   requestAnimationFrame(frame);
 }
@@ -752,19 +867,25 @@ async function reset() {
   builtSize = 0;
   displayed = 0;
   angle = 0;
-  busy = false;
+  setBusy(false);
   coachPair = null;
+  closeMenu();
   pendingChoice = null;
   pendingTurn = null;
   veiledSpecial = null;
   tipQueue = [];
   tipOpen = false;
+  tipOpenedAt = 0;
   tipReplay = false;
   $('coach').hidden = true;
   $('coach-hand').setAttribute('hidden', '');
   if ($('tip').open) $('tip').close();
   cube.style.transform = 'rotateY(0deg)';
   perspective.style.transform = 'scale(1)';
+  introPlaying = false;
+  document.body.classList.remove('intro-spin', 'tiles-in');
+  view?.setYaw(0);
+  view?.showTiles();
   $('equation').textContent = '';
   $('time-delta').textContent = '';
   lastTick = performance.now();
@@ -774,7 +895,7 @@ async function reset() {
 }
 
 function clockPaused() {
-  return busy || adOpen || tipOpen || Boolean(coachPair) || !boardReady || rules.open || intro.open || end.open || document.hidden || game.over;
+  return inputBlocked() || adOpen || !boardReady || document.hidden;
 }
 
 function stopClock() {
@@ -796,10 +917,27 @@ function clockTick() {
   refreshBoardReady();
   const paused = clockPaused();
   const event = game.tick(dt, { paused });
+  if (busy && busySince && now - busySince > 2800) {
+    setBusy(false);
+    if (pendingTurn && !tipOpen) {
+      const move = pendingTurn;
+      pendingTurn = null;
+      beginTurn(move);
+    } else render();
+  }
+  if (pendingTurn && !tipOpen && !busy) {
+    const move = pendingTurn;
+    pendingTurn = null;
+    beginTurn(move);
+  }
+  if (!game.over && !findSolution(game.face, game.correct)) {
+    game.repair();
+    renderFaces();
+  }
   if (!paused) renderTimer();
   if (event?.type === 'warn') audio.warn();
   if (event?.type === 'timeout') {
-    busy = true;
+    setBusy(true);
     render();
     showEnd();
     stopClock();
@@ -834,15 +972,13 @@ function watchFrameRate() {
 
 $('hint').addEventListener('click', () => {
   audio.unlock();
-  if (busy || tipOpen || coachPair || rules.open || end.open || intro.open) return;
+  if (busy || tipOpen || coachPair || menuOpen || rules.open || end.open || intro.open) return;
   const event = game.hint();
   if (event.type !== 'hint') return;
   audio.tap();
   render();
 });
 $('again').addEventListener('click', reset);
-$('new-game').addEventListener('click', startNewGame);
-$('help').addEventListener('click', openRules);
 $('close-rules').addEventListener('click', closeRules);
 
 let slide = 0;
@@ -864,8 +1000,8 @@ function finishIntro() {
   lastTick = performance.now();
   ads.gameplayStart();
 }
-function startNewGame() {
-  reset();
+async function startNewGame() {
+  await reset();
   if (isNewPlayer()) startCoach();
 }
 $('show-intro').addEventListener('click', () => {
@@ -895,6 +1031,7 @@ intro.addEventListener('cancel', e => {
 });
 
 function setMode(next) {
+  closeMenu();
   if (next === mode) return;
   mode = next;
   saveMode(mode);
@@ -928,9 +1065,31 @@ $('share').addEventListener('click', async () => {
 });
 rules.addEventListener('close', () => hideBoard(false));
 end.addEventListener('cancel', e => e.preventDefault());
+function openMenu() {
+  menuOpen = true;
+  $('menu').hidden = false;
+  $('menu-button').setAttribute('aria-expanded', 'true');
+  ads.gameplayStop();
+}
+function closeMenu() {
+  if (!menuOpen && $('menu').hidden) return;
+  menuOpen = false;
+  $('menu').hidden = true;
+  $('menu-button').setAttribute('aria-expanded', 'false');
+  lastTick = performance.now();
+  if (!coachPair && !tipOpen && !game.over && !rules.open && !intro.open) ads.gameplayStart();
+}
+$('menu-button').addEventListener('click', () => { if (menuOpen) closeMenu(); else openMenu(); });
+$('menu-backdrop').addEventListener('click', closeMenu);
+$('new-game').addEventListener('click', () => { closeMenu(); startNewGame(); });
+$('help').addEventListener('click', () => { closeMenu(); openRules(); });
 $('sound-toggle').addEventListener('click', () => { audio.setSound(!audio.soundOn); renderHUD(); });
 $('haptic-toggle').addEventListener('click', () => { audio.setHaptic(!audio.hapticOn); renderHUD(); });
 addEventListener('keydown', e => {
+  if (e.key === 'Escape' && menuOpen) {
+    closeMenu();
+    return;
+  }
   if (e.key === 'Escape' && !rules.open && !end.open && !intro.open && !busy) {
     game.cancel();
     renderFaces();
@@ -950,12 +1109,35 @@ fitLayout();
 game = makeGame();
 window.koob = game;
 createPanels();
+view = createCubeView(gl, {
+  reduced: reduced.matches,
+  onPick(index) {
+    if (!busy && !introPlaying && !menuOpen && displayed === game.faceIndex) choose(index);
+  },
+  onContextLost() {
+    document.body.classList.add('css-cube');
+    document.body.classList.remove('webgl');
+  },
+  onContextRestored() {
+    document.body.classList.remove('css-cube');
+    document.body.classList.add('webgl');
+  }
+});
+if (view) {
+  window.koobView = view;
+  view.resize(cubePx);
+  view.onFirstFrame(() => {
+    document.body.classList.add('webgl');
+    document.body.classList.remove('css-cube');
+  });
+} else {
+  document.body.classList.add('css-cube');
+}
 render();
+view?.prepare();
 lockPageGestures();
-if (isNewPlayer()) startCoach();
-else ads.gameplayStart();
-startClock();
-watchFrameRate();
+ads.gameplayStop();
+playLoadIntro();
 ads.init().then(() => {
   if (!coachPair && !intro.open && !game.over) ads.gameplayStart();
 });
@@ -966,9 +1148,11 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     stopClock();
     effect.pause();
+    view?.pause();
     audio.sleep();
   } else {
     startClock();
+    view?.resume();
     if (!adOpen) audio.setAdMuted(false);
   }
 });

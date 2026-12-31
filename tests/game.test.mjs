@@ -5,6 +5,7 @@ import {
   answer,
   findSolution,
   listSolutions,
+  distinctPairCount,
   unlockedFaces,
   CONFIG,
   timeBonusSeconds,
@@ -56,7 +57,7 @@ test('exact arithmetic and order matter', () => {
 });
 
 test('kid stages, caps, rings, and phone board limits live in config', () => {
-  assert.equal(CONFIG.version, '0.5.2');
+  assert.equal(CONFIG.version, '0.6.0');
   assert.equal(CONFIG.mulDivTargetEvery, 1);
   assert.equal(CONFIG.mulDivTargetCap, 50);
   assert.equal(CONFIG.earlyCap, 99);
@@ -81,13 +82,15 @@ test('kid stages, caps, rings, and phone board limits live in config', () => {
   assert.ok(timeBonusSeconds(0) > timeBonusSeconds(40));
 });
 
-test('a new run is a 5 by 5 addition face with several pairs and kid numbers', () => {
+test('a new run starts at 2:00 on a 5 by 5 addition face with several pairs and kid numbers', () => {
   const g = new KoobGame({ rng: rng(1), maxSize: 7 });
+  assert.equal(CONFIG.startSeconds, 120);
+  assert.equal(g.timeLeft, 120);
   assert.equal(g.face.op, 'add');
   assert.equal(g.boardSize, 5);
   assert.equal(g.face.tiles.filter(Boolean).length, 24);
-  assert.ok(g.face.target >= 10 && g.face.target <= 20);
-  assert.ok(listSolutions(g.face, 0).length >= 2);
+  assert.ok(g.face.target >= 10 && g.face.target <= 16);
+  assert.ok(distinctPairCount(g.face, 0) >= 2);
   assertCap(g, 99);
   assert.equal(g.choose(g.center).type, 'blocked');
 });
@@ -119,22 +122,45 @@ test('the board grows to 7 by 7 on phones, and stays 5 by 5 when tiles would be 
   assert.equal(narrow.faces[0].tiles.filter(Boolean).length, 24);
 });
 
-test('addition targets stay at 20 until 20 correct, then rise by 1 every 5 correct', () => {
-  assert.equal(gentleTargetMax(0), 20);
-  assert.equal(gentleTargetMax(19), 20);
-  assert.equal(gentleTargetMax(20), 20);
-  assert.equal(gentleTargetMax(25), 21);
-  assert.equal(gentleTargetMax(30), 22);
-  assert.equal(gentleTargetMax(25, 1), 17);
+test('addition targets stay at 16 for the first 15 correct answers, then rise by 1', () => {
+  assert.equal(gentleTargetMax(0), 16);
+  assert.equal(gentleTargetMax(14), 16);
+  assert.equal(gentleTargetMax(15), 17);
+  assert.equal(gentleTargetMax(16), 18);
+  assert.equal(gentleTargetMax(20), 22);
+  assert.equal(gentleTargetMax(16, 1), 14);
   const g = new KoobGame({ rng: rng(11), maxSize: 7 });
-  assert.ok(g.face.target <= 20);
+  assert.ok(g.face.target <= 16);
+  while (g.correct < 15) {
+    g.over = false;
+    g.timeLeft = 90;
+    if (g.face.op === 'add' || g.face.op === 'subtract') assert.ok(g.face.target <= 16);
+    solve(g);
+  }
+  assert.ok(g.faces[0].rules.targetMax <= 17);
   while (g.correct < 20) {
     g.over = false;
     g.timeLeft = 90;
+    const cap = gentleTargetMax(g.correct);
+    if (g.face.op === 'add') assert.ok(g.face.target <= cap);
     solve(g);
-    if (g.face.op === 'add') assert.ok(g.face.target <= 20);
   }
-  assert.ok(g.faces[0].rules.targetMax <= 20);
+});
+
+test('early boards keep at least two distinct pairs and later boards stay solvable', () => {
+  for (let seed = 1; seed <= 24; seed++) {
+    const g = new KoobGame({ rng: rng(seed), maxSize: 7 });
+    for (let i = 0; i < 40; i++) {
+      g.over = false;
+      g.timeLeft = 90;
+      const pairs = distinctPairCount(g.face, g.correct);
+      const free = g.face.tiles.filter(tile => tile && tile.lockUntil <= g.correct).length;
+      assert.ok(free >= 2, 'seed ' + seed + ' locked every tile at ' + g.correct);
+      if (g.correct < 15) assert.ok(pairs >= 2, 'seed ' + seed + ' early pairs ' + pairs);
+      else assert.ok(pairs >= 1, 'seed ' + seed + ' late pairs ' + pairs);
+      solve(g);
+    }
+  }
 });
 
 test('multiply and divide change the target after every correct answer and stay at 50', () => {

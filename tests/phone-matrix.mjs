@@ -38,24 +38,30 @@ function startServer() {
 async function pageState(page) {
   return page.evaluate(() => {
     const doc = document.documentElement;
+    const view = window.koobView;
+    const snap = view?.snapshot(window.koob?.faceIndex ?? 0);
     const tile = [...document.querySelectorAll('.face.is-active .tile')].find(node => !node.classList.contains('absent'));
     const goal = document.querySelector('.face.is-active .target .goal');
     const rect = tile?.getBoundingClientRect();
-    const controls = document.querySelector('.dock')?.getBoundingClientRect();
+    const controls = document.querySelector('#menu-button')?.getBoundingClientRect();
+    const hint = document.querySelector('#hint')?.getBoundingClientRect();
     const dialog = [...document.querySelectorAll('dialog')].find(node => node.open);
     const dialogRect = dialog?.getBoundingClientRect();
+    const webgl = Boolean(view);
     return {
       scroll: doc.scrollHeight > doc.clientHeight + 1 || document.body.scrollHeight > window.innerHeight + 1,
       timer: document.querySelector('#timer')?.textContent,
-      goal: goal?.textContent || '',
-      tileText: tile?.querySelector('.num')?.textContent || '',
-      tileW: rect ? Math.round(rect.width) : 0,
-      tileH: rect ? Math.round(rect.height) : 0,
-      tileVisible: Boolean(rect && rect.width >= 24 && rect.bottom <= window.innerHeight + 1 && rect.top >= 0),
-      controlsVisible: Boolean(controls && controls.bottom <= window.innerHeight + 1 && controls.top >= 0),
+      goal: webgl ? (snap?.goal || '') : (goal?.textContent || ''),
+      tileText: webgl ? (snap?.tileText || '') : (tile?.querySelector('.num')?.textContent || ''),
+      tileW: webgl ? (snap?.tileW || 0) : (rect ? Math.round(rect.width) : 0),
+      tileH: webgl ? (snap?.tileH || 0) : (rect ? Math.round(rect.height) : 0),
+      tileVisible: webgl ? Boolean(snap?.tileVisible) : Boolean(rect && rect.width >= 24 && rect.bottom <= window.innerHeight + 1 && rect.top >= 0),
+      controlsVisible: Boolean(controls && controls.width >= 44 && controls.height >= 44 && controls.bottom <= window.innerHeight + 1 && controls.top >= 0 && hint && hint.bottom <= window.innerHeight + 1 && hint.top >= 0),
       dialogFits: !dialogRect || (dialogRect.top >= -1 && dialogRect.bottom <= window.innerHeight + 1 && dialog.scrollHeight <= dialog.clientHeight + 2),
       size: document.body.dataset.size,
-      overflow: getComputedStyle(document.body).overflow
+      overflow: getComputedStyle(document.body).overflow,
+      selected: webgl ? (snap?.selected || 0) : document.querySelectorAll('.face.is-active .tile.selected').length,
+      coached: webgl ? (snap?.coached || 0) : document.querySelectorAll('.face.is-active .tile.coached').length
     };
   });
 }
@@ -72,7 +78,16 @@ async function openGame(browser, width, height, { fresh = false } = {}) {
   page.on('pageerror', error => errors.push(String(error)));
   if (!fresh) await page.addInitScript(() => localStorage.setItem('koob.completed.v1', '1'));
   await page.goto(page.url() === 'about:blank' ? globalThis.__koobUrl : globalThis.__koobUrl, { waitUntil: 'networkidle' });
-  await page.waitForTimeout(250);
+  await page.waitForFunction(() => {
+    if (window.koobView) {
+      const snap = window.koobView.snapshot(window.koob?.faceIndex ?? 0);
+      const spinning = document.body.classList.contains('intro-spin');
+      return Boolean(snap.tileText && snap.goal && snap.tileVisible && !spinning);
+    }
+    const tile = document.querySelector('.face.is-active .tile:not(.absent) .num');
+    const goal = document.querySelector('.face.is-active .target .goal');
+    return Boolean(tile?.textContent && goal?.textContent && getComputedStyle(tile).opacity !== '0');
+  }, null, { timeout: 8000 }).catch(() => {});
   return { context, page, errors };
 }
 
@@ -95,9 +110,20 @@ for (const [engineName, engine] of [['webkit', webkit], ['chromium', chromium]])
     const label = engineName + ' ' + width + 'x' + height;
     const { context, page, errors } = await openGame(browser, width, height);
     const state = await pageState(page);
-    const tile = page.locator('.face.is-active .tile:not(.absent)').first();
-    await tile.tap();
-    const selected = await page.locator('.face.is-active .tile.selected').count();
+    const tapped = await page.evaluate(() => {
+      const game = window.koob;
+      const face = game.faceIndex;
+      const index = game.faces[face].tiles.findIndex((tile, i) => tile && i !== game.center && tile.lockUntil <= game.correct);
+      if (window.koobView) {
+        const box = window.koobView.tileRect(face, index);
+        return box ? { x: box.x, y: box.y } : null;
+      }
+      const node = document.querySelector('.face.is-active .tile[data-index="' + index + '"]');
+      const rect = node?.getBoundingClientRect();
+      return rect ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : null;
+    });
+    if (tapped) await page.touchscreen.tap(tapped.x, tapped.y);
+    const selected = (await pageState(page)).selected;
     if (errors.length) fail(results, label, errors.join('; '));
     else if (state.scroll) fail(results, label, 'page scrolls');
     else if (!state.tileVisible || !state.tileText || !state.goal) fail(results, label, 'tiles or target missing');
@@ -109,9 +135,10 @@ for (const [engineName, engine] of [['webkit', webkit], ['chromium', chromium]])
   }
 
   const intro = await openGame(browser, 360, 640, { fresh: true });
+  await intro.page.locator('#coach').waitFor({ state: 'visible', timeout: 2500 }).catch(() => {});
   const coachVisible = await intro.page.locator('#coach').isVisible();
   const coachState = await pageState(intro.page);
-  const coached = await intro.page.locator('.face.is-active .tile.coached').count();
+  const coached = (await pageState(intro.page)).coached;
   const timerBefore = coachState.timer;
   await intro.page.waitForTimeout(1200);
   const timerAfter = await intro.page.locator('#timer').textContent();
@@ -121,6 +148,7 @@ for (const [engineName, engine] of [['webkit', webkit], ['chromium', chromium]])
   await intro.context.close();
 
   const slides = await openGame(browser, 360, 640);
+  await slides.page.locator('#menu-button').tap();
   await slides.page.locator('#help').tap();
   await slides.page.locator('#show-intro').tap();
   for (let i = 0; i < 3; i++) {
@@ -133,11 +161,13 @@ for (const [engineName, engine] of [['webkit', webkit], ['chromium', chromium]])
   await slides.context.close();
 
   const pop = await openGame(browser, 375, 667);
+  await pop.page.locator('#menu-button').tap();
   await pop.page.locator('#help').tap();
   const rules = await pageState(pop.page);
   if (rules.scroll || !rules.dialogFits) fail(results, engineName + ' how to play', 'popup needs scrolling');
   else pass(results, engineName + ' how to play');
   await pop.page.locator('#replay-tips').tap();
+  await pop.page.locator('#tip').waitFor({ state: 'visible', timeout: 2500 }).catch(() => {});
   const tipState = await pageState(pop.page);
   const tipOpen = await pop.page.locator('#tip').evaluate(node => node.open);
   if (!tipOpen || tipState.scroll || !tipState.dialogFits) fail(results, engineName + ' tip popup', 'tip needs scrolling');
@@ -145,8 +175,10 @@ for (const [engineName, engine] of [['webkit', webkit], ['chromium', chromium]])
   for (let i = 0; i < 12; i++) {
     const open = await pop.page.locator('#tip').evaluate(node => node.open);
     if (!open) break;
+    await pop.page.waitForTimeout(450);
     await pop.page.locator('#tip-ok').tap();
   }
+  await pop.page.locator('#menu-button').tap();
   await pop.page.locator('#help').tap();
   await pop.page.locator('#close-rules').tap();
   await pop.page.evaluate(() => { window.koob.timeLeft = 0.05; });
@@ -176,16 +208,94 @@ for (const [engineName, engine] of [['webkit', webkit], ['chromium', chromium]])
   else pass(results, engineName + ' address bar');
   await bar.context.close();
 
+  const loaded = await openGame(browser, 390, 844, { fresh: true });
+  await loaded.page.waitForTimeout(2000);
+  const loadedState = await pageState(loaded.page);
+  if (!loadedState.tileVisible || !loadedState.tileText || !loadedState.goal) fail(results, engineName + ' tiles after 2s', 'front face has no visible tiles');
+  else pass(results, engineName + ' tiles after 2s');
+  await loaded.context.close();
+
   const frozen = await openGame(browser, 390, 844);
   const before = await frozen.page.locator('#timer').textContent();
   await frozen.page.evaluate(() => {
     document.querySelectorAll('[data-face]').forEach(face => face.replaceChildren());
+    window.koobView?.hideTiles();
   });
   await frozen.page.waitForTimeout(1200);
   const after = await frozen.page.locator('#timer').textContent();
   if (before !== after) fail(results, engineName + ' timer guard', 'timer ran after the board was cleared');
   else pass(results, engineName + ' timer guard');
   await frozen.context.close();
+
+  const tipUnlock = await openGame(browser, 390, 844);
+  const firstPair = await tipUnlock.page.evaluate(() => {
+    const game = window.koob;
+    const face = game.face;
+    for (let i = 0; i < face.tiles.length; i++) {
+      const a = face.tiles[i];
+      if (!a || i === game.center || a.lockUntil > game.correct) continue;
+      for (let j = 0; j < face.tiles.length; j++) {
+        const b = face.tiles[j];
+        if (i === j || !b || j === game.center || b.lockUntil > game.correct) continue;
+        if (a.value + b.value !== face.target) continue;
+        const A = window.koobView.tileRect(0, i);
+        const B = window.koobView.tileRect(0, j);
+        if (A && B) return { ax: A.x, ay: A.y, bx: B.x, by: B.y };
+      }
+    }
+    return null;
+  });
+  if (firstPair) {
+    await tipUnlock.page.touchscreen.tap(firstPair.ax, firstPair.ay);
+    await tipUnlock.page.waitForTimeout(80);
+    await tipUnlock.page.touchscreen.tap(firstPair.bx, firstPair.by);
+  }
+  const tipShown = await tipUnlock.page.locator('#tip').waitFor({ state: 'visible', timeout: 4000 }).then(() => true).catch(() => false);
+  const tipTimer = await tipUnlock.page.locator('#timer').textContent();
+  await tipUnlock.page.waitForTimeout(700);
+  const tipTimerLater = await tipUnlock.page.locator('#timer').textContent();
+  if (await tipUnlock.page.locator('#tip').evaluate(node => node.open).catch(() => false)) {
+    await tipUnlock.page.waitForTimeout(450);
+    await tipUnlock.page.locator('#tip-ok').tap();
+    await tipUnlock.page.waitForTimeout(200);
+  }
+  const unlocked = await tipUnlock.page.evaluate(() => {
+    const game = window.koob;
+    const face = game.face;
+    for (let i = 0; i < face.tiles.length; i++) {
+      const a = face.tiles[i];
+      if (!a || i === game.center || a.lockUntil > game.correct) continue;
+      const box = window.koobView.tileRect(game.faceIndex, i);
+      if (box) return { x: box.x, y: box.y };
+    }
+    return null;
+  });
+  if (unlocked) await tipUnlock.page.touchscreen.tap(unlocked.x, unlocked.y);
+  const selectedAfterTip = await tipUnlock.page.evaluate(() => window.koob.selected);
+  if (!tipShown) fail(results, engineName + ' tip unlock', 'combo tip did not open');
+  else if (tipTimer !== tipTimerLater) fail(results, engineName + ' tip unlock', 'timer ran while the tip was open');
+  else if (selectedAfterTip == null) fail(results, engineName + ' tip unlock', 'tiles stayed blocked after the tip');
+  else pass(results, engineName + ' tip unlock');
+  await tipUnlock.context.close();
+
+  const menuPause = await openGame(browser, 360, 640);
+  await menuPause.page.waitForFunction(() => !document.body.classList.contains('intro-spin'), null, { timeout: 8000 });
+  const startTimer = await menuPause.page.evaluate(() => {
+    const left = window.koob.timeLeft;
+    return left >= 119.2 ? document.querySelector('#timer').textContent : '';
+  });
+  const menuBefore = startTimer;
+  await menuPause.page.locator('#menu-button').tap();
+  await menuPause.page.waitForTimeout(800);
+  const menuAfter = await menuPause.page.locator('#timer').textContent();
+  const menuVisible = await menuPause.page.locator('#menu').isVisible();
+  const dailyFits = await menuPause.page.locator('#mode-daily').evaluate(node => node.scrollWidth <= node.clientWidth + 1 && node.getBoundingClientRect().height >= 44);
+  if (startTimer !== '2:00') fail(results, engineName + ' start clock', 'timer did not show 2:00');
+  else pass(results, engineName + ' start clock');
+  if (!menuVisible || menuBefore !== menuAfter) fail(results, engineName + ' menu pause', 'menu missing or timer ran');
+  else if (!dailyFits) fail(results, engineName + ' menu pause', 'daily mode wrapped or stayed under 44px');
+  else pass(results, engineName + ' menu pause');
+  await menuPause.context.close();
 
   await browser.close();
 }

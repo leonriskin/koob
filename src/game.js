@@ -92,6 +92,15 @@ export function findSolution(face, move, { bonus = false, required = null } = {}
   return found[0] || null;
 }
 
+export function distinctPairCount(face, move) {
+  const seen = new Set();
+  for (const [i, j] of listSolutions(face, move)) {
+    if (face.op === 'subtract' || face.op === 'divide') seen.add(i + ':' + j);
+    else seen.add(Math.min(i, j) + ':' + Math.max(i, j));
+  }
+  return seen.size;
+}
+
 export function listSolutions(face, move, { bonus = false, required = null } = {}) {
   const found = [];
   const n = face.tiles.length;
@@ -230,8 +239,24 @@ function ensureBonusPair(face, move, rng) {
   return [index, partner];
 }
 
-function wantedPairs(face) {
-  return face.size >= 7 ? CONFIG.minPairsLarge : CONFIG.minPairsSmall;
+function wantedPairs(face, move) {
+  if (move < 15) return face.size >= 7 ? 3 : 3;
+  return 2;
+}
+
+function minPairs(move) {
+  return move < 15 ? 2 : 1;
+}
+
+function reshuffleOpen(face, move, rng) {
+  const changed = [];
+  for (let i = 0; i < face.tiles.length; i++) {
+    const tile = face.tiles[i];
+    if (!usable(tile, move)) continue;
+    tile.value = randomValue(face, rng);
+    changed.push(i);
+  }
+  return changed;
 }
 
 function ensureSolvable(face, move, rng) {
@@ -240,7 +265,7 @@ function ensureSolvable(face, move, rng) {
     changed.push(...unlockUntilFree(face, move, 2));
   }
   let guard = 0;
-  while (listSolutions(face, move).length < wantedPairs(face) && guard++ < 6) {
+  while (distinctPairCount(face, move) < wantedPairs(face, move) && guard++ < 8) {
     const used = new Set(listSolutions(face, move).flat());
     const free = face.tiles.flatMap((tile, i) => usable(tile, move) && !used.has(i) ? [i] : []);
     const planted = plantPair(face, move, rng, free.length >= 2 ? free : null);
@@ -248,9 +273,19 @@ function ensureSolvable(face, move, rng) {
     changed.push(...planted);
   }
   changed.push(...ensureBonusPair(face, move, rng));
-  if (!findSolution(face, move)) {
+  if (distinctPairCount(face, move) < minPairs(move) || !findSolution(face, move)) {
+    changed.push(...reshuffleOpen(face, move, rng));
     const planted = plantPair(face, move, rng);
     if (planted) changed.push(...planted);
+    guard = 0;
+    while (distinctPairCount(face, move) < minPairs(move) && guard++ < 6) {
+      const plantedMore = plantPair(face, move, rng);
+      if (!plantedMore) break;
+      changed.push(...plantedMore);
+    }
+  }
+  if (face.tiles.filter(tile => usable(tile, move)).length < 2) {
+    changed.push(...unlockUntilFree(face, move, 2));
   }
   return [...new Set(changed)];
 }
@@ -731,6 +766,10 @@ export class KoobGame {
       changes: [...new Set([...reopened, ...repair])],
       steps: count <= 1 ? 0 : ((next - previous + 4) % 4 || 4)
     };
+  }
+
+  repair() {
+    return ensureSolvable(this.face, this.correct, this.rng);
   }
 
   hint() {
