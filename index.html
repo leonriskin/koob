@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#080d18">
+  <meta name="description" content="Koob — an endless arithmetic puzzle across the rotating faces of a sci-fi cube.">
+  <title>KOOB — Arithmetic in orbit</title>
+  <link rel="stylesheet" href="./src/style.css">
+</head>
+<body>
+  <canvas id="space" aria-hidden="true"></canvas>
+  <main class="shell">
+    <header class="mast">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">◇</span><h1>KOOB<span>.</span></h1></div>
+      <button id="restart" class="quiet-button" type="button" title="Start a new run">↻ <span>Restart</span></button>
+    </header>
+    <section class="hud" aria-label="Run statistics">
+      <div class="stat"><span>SCORE</span><strong id="score">0000</strong></div>
+      <div class="stat"><span>BEST</span><strong id="best">0000</strong></div>
+      <div class="stat streak-stat"><span>STREAK</span><strong id="streak">0</strong><small id="multiplier">×1</small></div>
+      <div class="stat lives-stat"><span>INTEGRITY</span><div class="lives" id="lives" aria-label="Three mistakes remaining"><i></i><i></i><i></i></div></div>
+    </section>
+    <section class="arena" aria-label="Rotating arithmetic cube">
+      <div class="operation-bar">
+        <div class="operation"><span id="operation-sign">+</span><div><h2 id="operation-title">Addition</h2><p id="operation-caption">Find two numbers that add to the target.</p></div></div>
+        <div class="phase"><span id="phase-label">Next rotation</span><div class="phase-dots" id="phase-dots"></div></div>
+      </div>
+      <div class="stage" id="stage">
+        <div class="orbit orbit-outer"></div><div class="orbit orbit-inner"></div>
+        <div class="cube-shadow"></div>
+        <div class="perspective"><div class="tilt"><div id="cube" class="cube">
+          <div class="face face-add" data-face="0"></div>
+          <div class="face face-subtract" data-face="1"></div>
+          <div class="face face-multiply" data-face="2"></div>
+          <div class="face face-divide" data-face="3"></div>
+          <div class="face face-top" aria-hidden="true"><div class="top-emblem">◇</div></div>
+          <div class="face face-bottom" aria-hidden="true"></div>
+        </div></div></div>
+        <canvas id="effects" aria-hidden="true"></canvas>
+        <div id="celebration" class="celebration" aria-hidden="true"><span></span><strong></strong></div>
+      </div>
+      <div class="readout" id="readout" aria-live="polite"><span id="expression">?</span><span id="feedback">Select two tiles</span></div>
+      <div class="face-map" id="face-map" aria-label="Cube operation progression"></div>
+    </section>
+    <footer><span><b>3</b> moves to recharge used tiles</span><span>3 mistakes · No timer</span><button id="help" class="text-button" type="button">How to play</button></footer>
+  </main>
+  <dialog id="rules" class="dialog">
+    <h2>Find the pair</h2>
+    <p>Tap two available numbers to match the center target. Subtraction and division follow the order in which you choose the tiles.</p>
+    <p>Correct pairs freeze for three more successful moves, then refresh. The cube turns after a few correct answers. Multiplication and division unlock as you progress.</p>
+    <p>Every 10 consecutive correct answers earns a stronger score multiplier, up to ×5. Three wrong answers end your run. Take all the time you need.</p>
+    <button class="primary" id="close-rules" type="button">Back to Koob</button>
+  </dialog>
+  <dialog id="end" class="dialog end-dialog">
+    <h2>Run complete</h2><p id="end-note"></p>
+    <div class="end-score"><span>FINAL SCORE</span><strong id="end-score">0</strong></div>
+    <div class="end-details"><div>Correct <b id="end-correct">0</b></div><div>Longest streak <b id="end-streak">0</b></div></div>
+    <button class="primary" id="again" type="button">Try again</button>
+  </dialog>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
