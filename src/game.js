@@ -329,7 +329,7 @@ export class KoobGame {
     this.rng = rng;
     this.best = Number.isFinite(best) ? Math.max(0, Math.floor(best)) : 0;
     this.zen = Boolean(zen);
-    this.maxSize = maxSize >= 9 ? 9 : 7;
+    this.maxSize = maxSize >= 7 ? 7 : 5;
     this.reset();
   }
 

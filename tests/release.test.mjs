@@ -9,9 +9,11 @@ test('HTML and every browser runtime module use the same asset version', async (
   const main = await read('src/main.js');
   assert.ok(html.includes('KOOB v' + version));
   for (const path of ['style.css', 'main.js']) assert.ok(html.includes('./src/' + path + '?v=' + version + '"'));
-  for (const path of ['game.js', 'config.js', 'effects.js', 'audio.js']) {
+  for (const path of ['game.js', 'config.js', 'effects.js', 'audio.js', 'ads.js']) {
     assert.ok(main.includes("'./" + path + '?v=' + version + "'"));
   }
+  assert.ok(html.includes('user-scalable=no'));
+  assert.equal(html.includes('https://'), false);
 });
 
 test('reactor, lives, and burnout language are gone from the playable shell', async () => {

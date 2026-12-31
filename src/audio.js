@@ -20,6 +20,7 @@ export function createAudio() {
   let ctx = null;
   let soundOn = readFlag(STORE_SOUND, true);
   let hapticOn = readFlag(STORE_HAPTIC, true);
+  let adMuted = false;
   const pentatonic = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51];
 
   function ensure() {
@@ -33,7 +34,7 @@ export function createAudio() {
   }
 
   function tone({ freq, dur = 0.12, type = 'sine', gain = 0.05, slide = 0, delay = 0 }) {
-    if (!soundOn) return;
+    if (!soundOn || adMuted) return;
     const audio = ensure();
     if (!audio) return;
     const t0 = audio.currentTime + delay;
@@ -51,7 +52,7 @@ export function createAudio() {
   }
 
   function noise({ dur = 0.08, gain = 0.03, hp = 400, delay = 0 }) {
-    if (!soundOn) return;
+    if (!soundOn || adMuted) return;
     const audio = ensure();
     if (!audio) return;
     const t0 = audio.currentTime + delay;
@@ -81,6 +82,12 @@ export function createAudio() {
     get hapticOn() { return hapticOn; },
     setSound(on) { soundOn = Boolean(on); writeFlag(STORE_SOUND, soundOn); },
     setHaptic(on) { hapticOn = Boolean(on); writeFlag(STORE_HAPTIC, hapticOn); },
+    setAdMuted(on) {
+      adMuted = Boolean(on);
+      if (!ctx) return;
+      if (adMuted && ctx.state === 'running') ctx.suspend().catch(() => {});
+      if (!adMuted && ctx.state === 'suspended') ctx.resume().catch(() => {});
+    },
     tap() { noise({ dur: 0.045, gain: 0.035, hp: 700 }); haptic(8); },
     select() { tone({ freq: 659.25, dur: 0.11, type: 'triangle', gain: 0.045 }); haptic(10); },
     correct(streak) {

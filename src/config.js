@@ -1,7 +1,7 @@
 // All tunable Koob numbers live here so a later simulation pass can retune
 // the run without hunting through gameplay or UI code.
 export const CONFIG = Object.freeze({
-  version: '0.5.0',
+  version: '0.5.1',
 
   startSeconds: 116,
   timeCap: 140,
@@ -84,7 +84,11 @@ export const CONFIG = Object.freeze({
   rotationMs: 800,
   rotationReducedMs: 160,
   cameraPullScale: 0.92,
-  growPopMs: 420
+  growPopMs: 420,
+
+  adEveryRuns: 2,
+  adMinSessionSeconds: 180,
+  adNativeTimeoutMs: 12000
 });
 
 export const SPECIALS = Object.freeze(['time', 'freeze', 'star', 'burst']);
@@ -123,8 +127,7 @@ export function valueCapAt(playSeconds, correct, lateStartedAt) {
 export function ringsFor(correct, maxSize) {
   let rings = 2;
   if (correct >= CONFIG.ring3At) rings = 3;
-  if (correct >= CONFIG.ring4At && maxSize >= 9) rings = 4;
-  if (boardSizeForRings(rings) > maxSize) rings = maxSize >= 7 ? 3 : 2;
+  if (boardSizeForRings(rings) > maxSize) rings = 2;
   return rings;
 }
 
@@ -249,13 +252,13 @@ export function mulberry32(seed) {
   };
 }
 
-export function maxBoardSizeFor(width, height) {
-  const room = Math.min(width * 0.94, height * 0.62, 560);
-  const fits = size => {
-    const gap = 4;
-    const pad = 16;
-    return (room - pad - gap * (size - 1)) / size >= CONFIG.minTilePx;
-  };
-  if (width >= 700 && fits(9)) return 9;
-  return 7;
+export function tilePxFor(size, cubePx) {
+  const gap = 4;
+  const pad = 16;
+  return (cubePx - pad - gap * (size - 1)) / size;
+}
+
+export function maxBoardSizeFor(cubePx) {
+  const room = Number(cubePx) || 0;
+  return tilePxFor(7, room) >= CONFIG.minTilePx ? 7 : 5;
 }

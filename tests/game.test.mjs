@@ -55,7 +55,7 @@ test('exact arithmetic and order matter', () => {
 });
 
 test('kid stages, caps, rings, and phone board limits live in config', () => {
-  assert.equal(CONFIG.version, '0.5.0');
+  assert.equal(CONFIG.version, '0.5.1');
   assert.equal(CONFIG.earlyCap, 99);
   assert.equal(CONFIG.lateCapMax, 150);
   assert.equal(stageFromCorrect(0), 1);
@@ -67,13 +67,13 @@ test('kid stages, caps, rings, and phone board limits live in config', () => {
   assert.equal(ringsFor(0, 7), 2);
   assert.equal(ringsFor(30, 7), 3);
   assert.equal(ringsFor(70, 7), 3);
-  assert.equal(ringsFor(70, 9), 4);
+  assert.equal(ringsFor(70, 5), 2);
   assert.equal(valueCapAt(60, 10, null), 99);
   assert.equal(valueCapAt(480, 20, 480), 99);
   assert.equal(valueCapAt(600, 20, 480), 119);
   assert.equal(valueCapAt(900, 100, 480), 150);
-  assert.equal(maxBoardSizeFor(390, 844), 7);
-  assert.equal(maxBoardSizeFor(1100, 800), 9);
+  assert.equal(maxBoardSizeFor(360), 7);
+  assert.equal(maxBoardSizeFor(280), 5);
   assert.equal(streakMultiplier(10), 2);
   assert.ok(timeBonusSeconds(0) > timeBonusSeconds(40));
 });
@@ -89,7 +89,7 @@ test('a new run is a 5 by 5 addition face with several pairs and kid numbers', (
   assert.equal(g.choose(g.center).type, 'blocked');
 });
 
-test('the board grows to 7 by 7, and to 9 by 9 only when the screen allows it', () => {
+test('the board grows to 7 by 7 on phones, and stays 5 by 5 when tiles would be too small', () => {
   const phone = new KoobGame({ rng: rng(2), maxSize: 7 });
   while (phone.correct < 30) {
     phone.over = false;
@@ -106,14 +106,14 @@ test('the board grows to 7 by 7, and to 9 by 9 only when the screen allows it', 
   }
   assert.equal(phone.boardSize, 7);
 
-  const tablet = new KoobGame({ rng: rng(2), maxSize: 9 });
-  while (tablet.correct < 70) {
-    tablet.over = false;
-    tablet.timeLeft = 90;
-    solve(tablet);
+  const narrow = new KoobGame({ rng: rng(2), maxSize: 5 });
+  while (narrow.correct < 70) {
+    narrow.over = false;
+    narrow.timeLeft = 90;
+    solve(narrow);
   }
-  assert.equal(tablet.boardSize, 9);
-  assert.equal(tablet.faces[0].tiles.filter(Boolean).length, 80);
+  assert.equal(narrow.boardSize, 5);
+  assert.equal(narrow.faces[0].tiles.filter(Boolean).length, 24);
 });
 
 test('early play stays on plus and minus, and time never unlocks multiply or divide', () => {

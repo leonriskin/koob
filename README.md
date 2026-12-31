@@ -1,6 +1,6 @@
 # KOOB
 
-A calm arithmetic puzzle on a rotating cube. Version 0.5 starts with addition and subtraction, keeps early numbers at 99 or less, and grows the board as a player gets stronger.
+A calm arithmetic puzzle on a rotating cube. Version 0.5.1 starts with addition and subtraction, keeps early numbers at 99 or less, and grows the board as a player gets stronger. The layout is built for phones and stays on one screen.
 
 ## Run locally
 
@@ -15,8 +15,8 @@ npm run dev
 Open http://127.0.0.1:4174 in your browser.
 
 ```bash
-npm test       # deterministic rule/progression tests
-npm run build  # generates dist/ with a deployable static site
+npm test       # rule tests, plus a WebKit and Chromium phone matrix
+npm run build  # writes release/koob-html5 and release/koob-html5.zip
 ```
 
 The root is also directly compatible with GitHub Pages (main branch, repository root). Use relative asset paths. For each release, update the package version and the `?v=` query strings on the stylesheet and modules.
@@ -25,7 +25,7 @@ The root is also directly compatible with GitHub Pages (main branch, repository 
 
 - The first stage is addition only, on a 5×5 face, with targets from 10 to 20. Subtraction joins before 30 correct answers, and the cube then alternates only between plus and minus.
 - Multiplication unlocks after about 30 correct answers, and division much later. Time alone never unlocks them. Two mistakes in a row can lock multiplication and division again.
-- The board grows from 5×5 to 7×7, and to 9×9 only when tiles can stay at least 44 px. Early values stay at 99 or below; after a long run the cap can rise slowly toward 150.
+- The board grows from 5×5 to 7×7. Phones never use a 9×9 face. If a 7×7 tile would be smaller than 44 px, the board stays 5×5. Early values stay at 99 or below; after a long run the cap can rise slowly toward 150.
 - Tap two tiles that make the center target. Subtraction and division use tap order.
 - Timed mode uses one clock. Zen mode has no clock. Daily Cube uses one shared deal for the UTC date, with its own best score. Bigger pairs, combos, and special tiles score more. Used tiles turn grey and show how many moves remain before they reopen. The game-over card can be shared.
 - Three short intro slides play automatically only for a new player, when this device has no saved score and no finished game. Skip starts immediately. After that, games start directly. How to play stays on the screen and can replay the slides.
@@ -37,8 +37,31 @@ The root is also directly compatible with GitHub Pages (main branch, repository 
 | `src/config.js` | All tunable numbers, including kid stages and the timer. |
 | `src/game.js` | Pure arithmetic, timer, locks, board growth, scoring. |
 | `src/main.js` | Input, cube motion, HUD, intro slides, persistence. |
-| `src/style.css` | Portrait layout, CSS 3D cube, intro cartoons. |
+| `src/ads.js` | Interstitial providers, frequency caps, portal and native hooks. |
+| `src/style.css` | One-screen phone layout, CSS 3D cube, intro cartoons. |
 | `scripts/simulate.mjs` | Run-length simulation for the timer tune. |
+
+## Ads
+
+Interstitials play only between runs, after a loss. They are skipped during the first 3 minutes of a session and shown no more often than every 2 finished runs. The timer and audio pause while an ad is on screen.
+
+The game picks one provider:
+
+1. Native bridge, when `window.KoobNative.showInterstitial` exists, or when a WebView host is present (`ReactNativeWebView` or `webkit.messageHandlers.koob`).
+2. CrazyGames SDK v3, only when `window.CrazyGames.SDK` is already on the page. The game does not download the SDK itself.
+3. No-op everywhere else.
+
+### Native wrapper (Capacitor or Expo WebView)
+
+No native code ships in this repo. The wrapper should:
+
+- Expose `window.KoobNative.showInterstitial(request)` and return a Promise that resolves when the ad closes, or reject when it cannot be shown.
+- Also accept `postMessage` JSON from the page: `{ "source": "koob", "type": "showInterstitial", "childDirected": true, "underAgeOfConsent": true, "nonPersonalized": true, "maxAdContentRating": "G" }`.
+- Tell the page what happened by calling `window.koobOnNativeAd(...)` or posting a message `{ "source": "koob-native", "type": "interstitialStarted" | "interstitialFinished" | "interstitialError" }`.
+- Load AdMob interstitials only. Before the first request, set child-directed treatment, tag for users under the age of consent, non-personalized ads, and a maximum ad content rating of G. The audience is children 8+, so COPPA and Google Play Families rules apply. Do not request personalized ads, and do not send an advertising ID.
+- Keep the WebView from navigating away. Pause is handled by the game when the ad starts.
+
+`npm run build` produces a folder with `index.html` at the root, relative paths only, and no CDN requests. That folder is the HTML5 upload for portals and the asset bundle for the later native wrapper.
 
 ## License
 

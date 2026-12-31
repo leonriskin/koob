@@ -1,7 +1,8 @@
-import { KoobGame, OPERATIONS, findSolution } from './game.js?v=0.5.0';
-import { CONFIG, maxBoardSizeFor, utcDateKey, dailyNumber, dailySeed, mulberry32 } from './config.js?v=0.5.0';
-import { createEffects } from './effects.js?v=0.5.0';
-import { createAudio } from './audio.js?v=0.5.0';
+import { KoobGame, OPERATIONS, findSolution } from './game.js?v=0.5.1';
+import { CONFIG, maxBoardSizeFor, utcDateKey, dailyNumber, dailySeed, mulberry32 } from './config.js?v=0.5.1';
+import { createEffects } from './effects.js?v=0.5.1';
+import { createAudio } from './audio.js?v=0.5.1';
+import { createAds } from './ads.js?v=0.5.1';
 
 const $ = id => document.getElementById(id);
 const bestKey = 'koob.personalBest.v1';
@@ -47,21 +48,35 @@ function markCompleted() {
   try { localStorage.setItem(completedKey, '1'); } catch {}
 }
 
+const ads = createAds({
+  onAdStart() {
+    adOpen = true;
+    audio.setAdMuted(true);
+    lastTick = performance.now();
+  },
+  onAdEnd() {
+    adOpen = false;
+    audio.setAdMuted(false);
+    lastTick = performance.now();
+  }
+});
+
 export function showInterstitialAd() {
-  // Future ad SDK hook. Intentionally empty in v0.5.
+  return ads.maybeShowAfterLoss();
 }
 window.showInterstitialAd = showInterstitialAd;
 
 let mode = readMode();
+let cubePx = 280;
 function screenMaxSize() {
-  return maxBoardSizeFor(window.innerWidth, window.innerHeight);
+  return maxBoardSizeFor(cubePx);
 }
 function makeGame() {
   const daily = mode === 'daily';
   return new KoobGame({
     best: readBest(),
     zen: mode === 'zen',
-    maxSize: daily ? 7 : screenMaxSize(),
+    maxSize: screenMaxSize(),
     rng: daily ? mulberry32(dailySeed(utcDateKey())) : Math.random
   });
 }
@@ -89,6 +104,8 @@ let epoch = 0;
 let timers = [];
 let lastTick = performance.now();
 let pendingAd = false;
+let adOpen = false;
+let boardReady = false;
 let flashTimer = 0;
 
 function later(fn, ms) {
@@ -166,6 +183,11 @@ function renderFaces() {
     const isActive = f === displayed;
     panel.classList.toggle('is-active', isActive);
     panel.setAttribute('aria-hidden', String(!isActive));
+  }
+  syncAwayFaces(angle);
+  for (const [f, panel] of panels.entries()) {
+    const data = game.faces[f];
+    const isActive = f === displayed;
     for (const child of panel.children) {
       const i = Number(child.dataset.index);
       if (i === game.center) {
@@ -222,10 +244,60 @@ function renderHUD() {
   $('haptic-toggle').setAttribute('aria-pressed', String(audio.hapticOn));
 }
 
+function syncAwayFaces(yaw) {
+  for (const [i, panel] of panels.entries()) {
+    const world = (yaw + i * 90) * Math.PI / 180;
+    panel.classList.toggle('is-away', Math.cos(world) < -0.15);
+  }
+}
+
+function boardRendered() {
+  const face = panels[displayed];
+  if (!face) return false;
+  const tile = [...face.querySelectorAll('.tile')].find(node => !node.classList.contains('absent'));
+  const goal = face.querySelector('.target .goal');
+  if (!tile || !goal || !goal.textContent) return false;
+  const rect = tile.getBoundingClientRect();
+  return rect.width >= 24 && rect.height >= 24 && getComputedStyle(tile).visibility !== 'hidden';
+}
+
+function refreshBoardReady() {
+  const ready = boardRendered();
+  if (ready && !boardReady) lastTick = performance.now();
+  boardReady = ready;
+  document.body.classList.toggle('board-missing', !ready);
+}
+
+function viewportHeight() {
+  return Math.round(window.visualViewport?.height || window.innerHeight);
+}
+
+function fitLayout() {
+  const stage = $('stage');
+  const width = stage.clientWidth || window.innerWidth;
+  const height = stage.clientHeight || Math.round(viewportHeight() * 0.52);
+  cubePx = Math.max(160, Math.floor(Math.min(width * 0.84, height * 0.78)));
+  document.documentElement.style.setProperty('--cube-size', cubePx + 'px');
+  const face = document.querySelector('.face-add');
+  if (!face) return;
+  const rect = face.getBoundingClientRect();
+  const box = stage.getBoundingClientRect();
+  const overflowX = Math.max(0, box.left + 4 - rect.left, rect.right - (box.right - 4));
+  const overflowY = Math.max(0, box.top + 2 - rect.top, rect.bottom - (box.bottom - 2));
+  const overflow = Math.max(overflowX, overflowY);
+  if (overflow > 1 && cubePx > 160) {
+    cubePx = Math.max(160, Math.floor(cubePx - overflow - 2));
+    document.documentElement.style.setProperty('--cube-size', cubePx + 'px');
+  }
+}
+
 function render() {
+  fitLayout();
   setAccent(displayed);
   renderHUD();
   renderFaces();
+  fitLayout();
+  refreshBoardReady();
 }
 
 function showDelta(text, minus = false) {
@@ -406,6 +478,7 @@ function turn(move) {
     const overshoot = reduced.matches ? 0 : Math.sin(Math.min(1, t) * Math.PI) * -2.5;
     const current = from + (to - from) * eased + overshoot;
     cube.style.transform = 'rotateY(' + current + 'deg)';
+    syncAwayFaces(current);
     const pull = reduced.matches ? 1 : 1 - (1 - CONFIG.cameraPullScale) * Math.sin(t * Math.PI);
     perspective.style.transform = 'scale(' + pull + ')';
     shadow.style.transform = 'translateX(' + (6 + Math.sin(t * Math.PI) * 8) + '%) scaleX(' + (1 + Math.sin(t * Math.PI) * 0.18) + ')';
@@ -462,9 +535,14 @@ function showEnd() {
   countUp($('end-bonus'), game.bonusesCollected);
   $('end-note').textContent = record ? 'New personal best.' : '';
   end.classList.toggle('record', record);
-  if (record) effect.confetti();
+  if (record) {
+    effect.confetti();
+    ads.happyTime();
+  }
   audio.gameOver(record);
   pendingAd = true;
+  ads.noteLoss();
+  ads.gameplayStop();
   end.showModal();
 }
 
@@ -474,18 +552,20 @@ function hideBoard(hide) {
 }
 
 function openRules() {
+  ads.gameplayStop();
   hideBoard(true);
   rules.showModal();
 }
 function closeRules() {
   rules.close();
   hideBoard(false);
+  if (!game.over && !intro.open) ads.gameplayStart();
 }
 
-function reset() {
+async function reset() {
   if (pendingAd) {
-    showInterstitialAd();
     pendingAd = false;
+    await ads.maybeShowAfterLoss();
   }
   stopTimers();
   effect.clear();
@@ -504,13 +584,15 @@ function reset() {
   $('time-delta').textContent = '';
   lastTick = performance.now();
   render();
+  if (!intro.open && !rules.open && !end.open) ads.gameplayStart();
 }
 
 function tick() {
   const now = performance.now();
   const dt = (now - lastTick) / 1000;
   lastTick = now;
-  const paused = busy || rules.open || intro.open || end.open || document.hidden;
+  refreshBoardReady();
+  const paused = busy || adOpen || !boardReady || rules.open || intro.open || end.open || document.hidden;
   const event = game.tick(dt, { paused });
   if (!paused) renderHUD();
   if (event?.type === 'warn') audio.warn();
@@ -545,12 +627,14 @@ function showSlide(index) {
 function openIntro() {
   showSlide(0);
   hideBoard(true);
+  ads.gameplayStop();
   if (!intro.open) intro.showModal();
 }
 function finishIntro() {
   if (intro.open) intro.close();
   hideBoard(false);
   lastTick = performance.now();
+  ads.gameplayStart();
 }
 function startNewGame() {
   reset();
@@ -606,7 +690,6 @@ rules.addEventListener('close', () => hideBoard(false));
 end.addEventListener('cancel', e => e.preventDefault());
 $('sound-toggle').addEventListener('click', () => { audio.setSound(!audio.soundOn); renderHUD(); });
 $('haptic-toggle').addEventListener('click', () => { audio.setHaptic(!audio.hapticOn); renderHUD(); });
-document.addEventListener('visibilitychange', () => { lastTick = performance.now(); });
 addEventListener('keydown', e => {
   if (e.key === 'Escape' && !rules.open && !end.open && !intro.open && !busy) {
     game.cancel();
@@ -614,10 +697,34 @@ addEventListener('keydown', e => {
   }
 });
 
+function lockPageGestures() {
+  const block = event => {
+    if (event.target.closest('dialog')) return;
+    event.preventDefault();
+  };
+  document.addEventListener('gesturestart', block, { passive: false });
+  document.addEventListener('touchmove', block, { passive: false });
+}
+
+fitLayout();
+game = makeGame();
+window.koob = game;
 createPanels();
 render();
+lockPageGestures();
 if (isNewPlayer()) openIntro();
+else ads.gameplayStart();
 requestAnimationFrame(tick);
+ads.init().then(() => {
+  if (!isNewPlayer() && !intro.open && !game.over) ads.gameplayStart();
+});
+addEventListener('resize', () => { fitLayout(); render(); });
+window.visualViewport?.addEventListener('resize', () => { fitLayout(); render(); });
+document.addEventListener('visibilitychange', () => {
+  lastTick = performance.now();
+  if (document.hidden) audio.setAdMuted(true);
+  else if (!adOpen) audio.setAdMuted(false);
+});
 
 // Keep a tiny unused import honest for tests that inspect the module graph.
 function specialLabel(kind) {
