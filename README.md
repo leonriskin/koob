@@ -1,6 +1,6 @@
 # KOOB
 
-An original endless arithmetic puzzle played across the four rotating sides of a metallic cube suspended in space. Inspired by the owner's own Buzzagon prototype. Version 0.2.1 — bonus tiles, hints, idle reshuffle and tactile visual feedback.
+An original endless arithmetic puzzle played across the four rotating sides of a metallic cube suspended in space. Inspired by the owner's own Buzzagon prototype. Version 0.3.0 — reactor overload with guaranteed legal rescue equations.
 
 ## Run locally
 
@@ -25,12 +25,12 @@ The root is also directly compatible with a static web host such as GitHub Pages
 
 - The front face has 24 number buttons surrounding a fixed target at the center of its 5×5 grid. Tap two different tiles. Addition and multiplication are commutative; **subtraction and division use the selected order**. Division must be exact.
 - A correct answer awards points, freezes the chosen tiles through the next three successful moves, then refreshes them. Locked tiles cannot be selected and do not cost a mistake. A mistake resets the streak but leaves the board alone. The third mistake ends the run.
-- The cube starts on addition (target 16) and alternates with subtraction. A face stays for 4–7 correct answers, randomly chosen each visit; the first subtraction visit is five answers. No action deadline; after 20 seconds without a submitted answer, unlocked numbers reshuffle with no penalty. Frozen tiles and target stay put.
+- The cube starts on addition (target 16) and alternates with subtraction. A face stays for 4–7 correct answers, randomly chosen each visit; the first subtraction visit is five answers. After 20 seconds without a correct answer, unlocked numbers reshuffle and one usable number overheats for 10 seconds. The next scored correct equation must include this number; unrelated correct equations are rejected without a mistake. The warning always picks a number with a legal partner, including operand order for subtraction and division. Expiry burns the tile out; correct pairs restore orthogonally adjacent burned tiles. No available valid equation after burnout or a move ends the run. Frozen, burnt and target positions stay put during shuffles. The clock pauses during rotations, dialogs and hidden tabs.
 - Multiplication unlocks after 20 correct answers, division after 45; newly unlocked operations enter on the next turn. Each available face retains its own board, target, and independent tile values between visits.
-- The number range rises gradually from 16 up to 24 by one every ten correct answers. On the next visit to a face its cap and target update. Multiplication and exact division use appropriate factor pairs; solubility is guaranteed. The game replenishes a valid pair if no usable nontrivial pair remains.
+- The number range rises gradually from 16 up to 24 by one every ten correct answers. On the next visit to a face its cap and target update. Multiplication and exact division use appropriate factor pairs; the game replenishes a nontrivial valid pair after correct moves where enough usable tiles remain.
 - Award 10 base points per correct answer, increasing the multiplier at streaks of 10, 20, 30, and 40. The multiplier is capped at ×5; the streak count itself is uncapped. Personal best persists in local browser storage on the same device. A wrong answer never removes earned points.
 - Three gold bonus-number tiles per active face; using at least one on a correct pair doubles the earned points once. Bonus tiles replenish among available numbers.
-- Two free hints per run reveal a valid ordered pair (prefer a bonus pair). A hint does not solve for you or cost points/lives; it gives you a fresh 20 seconds to act.
+- Two free hints per run reveal a valid ordered pair (prefer a bonus pair). A hint does not solve for you or cost points/lives; it does not reset the reactor clock; while overheating, the hint necessarily includes the hot number.
 - The center target is consistently pink, all four faces have distinct metallic tints, and used tiles become recessed. Correct pairs send energy to the target with a segmented halo and points burst.
 - Responsive touch/mouse/keyboard input, no network or account requirement at runtime, reduced-motion support.
 

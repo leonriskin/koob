@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {KoobGame,answer,findSolution,valueCap,unlockedFaces,CENTER,CONFIG} from '../src/game.js';
+import {KoobGame,answer,findSolution,valueCap,unlockedFaces,CENTER,CONFIG,OVERLOAD_SECONDS} from '../src/game.js';
 function rng(seed){return()=>{seed=(Math.imul(1664525,seed)+1013904223)>>>0;return seed/4294967296;};}
 function solve(g){const pair=findSolution(g.face,g.correct);assert.ok(pair,'every active face has a solution');assert.equal(g.choose(pair[0]).type,'select');return g.choose(pair[1]);}
 test('exact arithmetic and order matter',()=>{
@@ -19,7 +19,7 @@ test('freeze for exactly three additional correct answers; blocked clicks are ha
   for(let i=0;i<2;i++){solve(g);assert.ok(old.tiles[pair[0]].lockUntil>g.correct);}
   solve(g);assert.equal(old.tiles[pair[0]].lockUntil,0);
 });
-test('mistakes end run at 3; no loss on waiting, streak reset and local best model preserved',()=>{
+test('mistakes end run at 3; streak reset and local best model preserved',()=>{
   const g=new KoobGame({rng:rng(5),best:100});
   solve(g);assert.equal(g.streak,1);
   for(let k=0;k<3;k++){
@@ -72,7 +72,7 @@ test('bonus tiles double once, are consumed on a correct pair, and replenish',()
   assert.equal(face.tiles.filter(t=>t?.bonus).length,3);
   assert.ok(findSolution(face,g.correct,{bonus:true,nontrivial:true}));
 });
-test('20-second idle shuffle preserves locks, target, score, board multiset and lives',()=>{
+test('20-second overload shuffles without changing frozen tiles, target, score or lives',()=>{
   const g=new KoobGame({rng:rng(99)});
   solve(g);
   const f=g.face;const locked=f.tiles.map((t,i)=>t?.lockUntil>g.correct?[i,{...t}]:null).filter(Boolean);
@@ -80,9 +80,68 @@ test('20-second idle shuffle preserves locks, target, score, board multiset and 
   const initial=values(),score=g.score,correct=g.correct,streak=g.streak,target=f.target;
   const free=f.tiles.findIndex(t=>t&&t.lockUntil<=g.correct);
   g.choose(free);assert.equal(g.advanceIdle(19.9),null);assert.equal(g.advanceIdle(100,{paused:true}),null);
-  assert.equal(g.advanceIdle(.11).type,'shuffle');assert.equal(g.selected,null);
+  assert.equal(g.advanceIdle(.11).type,'overload');assert.equal(g.selected,null);
   assert.deepEqual(values(),initial);for(const [i,t] of locked)assert.deepEqual(f.tiles[i],t);
   assert.equal(f.target,target);assert.equal(g.score,score);assert.equal(g.correct,correct);assert.equal(g.streak,streak);assert.equal(g.mistakes,0);
-  assert.equal(g.advanceIdle(20).type,'shuffle');
+  const hot=g.overload.index;
+  const pair=findSolution(f,g.correct,{required:hot});assert.ok(pair);
+  assert.equal(g.reshuffle().type,'blocked');
+  g.choose(pair[0]);assert.equal(g.choose(pair[1]).cooled,true);
+  assert.equal(g.overload,null);assert.equal(g.idleElapsed,0);
   assert.equal(g.advanceIdle(19),null);solve(g);assert.equal(g.advanceIdle(2),null);
+});
+
+test('overload always has a legal partner on all operations, including required operand order',()=>{
+  let warnings=0;
+  for(let seed=1;seed<=150;seed++){
+    const g=new KoobGame({rng:rng(seed)});
+    for(let step=0;step<80;step++){
+      const e=g.advanceIdle(20);assert.equal(e.type,'overload');
+      const hot=g.overload.index,pair=findSolution(g.face,g.correct,{required:hot});
+      assert.ok(pair&&pair.includes(hot));assert.equal(g.face.tiles[hot].burned,false);
+      assert.equal(answer(g.face.op,g.face.tiles[pair[0]].value,g.face.tiles[pair[1]].value),g.face.target);
+      const before=g.score;
+      // Unrelated valid solutions cannot consume the guaranteed partner.
+      let other=null;
+      for(let i=0;i<25;i++)for(let j=0;j<25;j++){
+        const a=g.face.tiles[i],b=g.face.tiles[j];if(i!==j&&i!==hot&&j!==hot&&a&&b&&!a.burned&&!b.burned&&a.lockUntil<=g.correct&&b.lockUntil<=g.correct&&answer(g.face.op,a.value,b.value)===g.face.target)other=[i,j];
+      }
+      if(other){g.choose(other[0]);assert.equal(g.choose(other[1]).type,'need-hot');assert.equal(g.score,before);assert.ok(findSolution(g.face,g.correct,{required:hot}));}
+      if(g.hints){const h=g.hint();assert.equal(h.type,'hint');assert.ok(h.indices.includes(hot));}
+      assert.equal(g.advanceIdle(100,{paused:true}),null);assert.equal(g.overload.remaining,OVERLOAD_SECONDS);
+      g.choose(pair[0]);assert.equal(g.choose(pair[1]).cooled,true);assert.equal(g.overload,null);
+      assert.ok(!g.over);warnings++;
+    }
+  }
+  console.log(warnings+' guaranteed overload rescues across all operations');
+});
+test('missed deadline burns only the warning tile; solve adjacent to recover it',()=>{
+  const g=new KoobGame({rng:rng(43)});const face=g.face;
+  const start=g.advanceIdle(20),hot=start.index;
+  assert.equal(g.advanceIdle(9.9),null);assert.equal(g.advanceIdle(.11).type,'burnout');
+  assert.equal(face.tiles[hot].burned,true);assert.equal(g.choose(hot).type,'blocked');assert.equal(g.overload,null);
+  assert.equal(g.mistakes,0);assert.ok(!g.over);assert.ok(findSolution(face,g.correct));
+  // Supply an adjacent legal pair so the recovery rule is deterministic.
+  const near=face.tiles.findIndex((t,i)=>t&&!t.burned&&Math.abs(Math.floor(i/5)-Math.floor(hot/5))+Math.abs(i%5-hot%5)===1);
+  const other=face.tiles.findIndex((t,i)=>t&&!t.burned&&i!==near);
+  face.tiles[near].value=7;face.tiles[other].value=9;g.choose(near);const e=g.choose(other);
+  assert.equal(e.type,'correct');assert.ok(e.recovered.includes(hot));assert.equal(face.tiles[hot].burned,false);
+});
+test('burnout removing the last legal pair shuts down without inventing an escape',()=>{
+  const g=new KoobGame({rng:rng(10)}),f=g.face;
+  for(let i=0;i<25;i++)if(f.tiles[i]){f.tiles[i].value=16;f.tiles[i].bonus=false;}
+  f.tiles[0].value=7;f.tiles[1].value=9;
+  const e=g.advanceIdle(20);assert.equal(e.type,'overload');
+  assert.ok(findSolution(f,g.correct,{required:e.index}));
+  const expired=g.advanceIdle(OVERLOAD_SECONDS);assert.equal(expired.over,true);assert.equal(g.endReason,'reactor');
+  g.reset();assert.equal(g.overload,null);assert.equal(g.endReason,null);assert.ok(g.faces.every(face=>face.tiles.every(t=>!t?.burned)));
+});
+test('wrong attempts and hints cannot delay or escape the reactor warning',()=>{
+  const g=new KoobGame({rng:rng(42)});g.advanceIdle(19);
+  const f=g.face;let wrong;
+  for(let i=0;i<25;i++)for(let j=0;j<25;j++)if(i!==j&&f.tiles[i]&&f.tiles[j]&&answer(f.op,f.tiles[i].value,f.tiles[j].value)!==f.target)wrong=[i,j];
+  g.choose(wrong[0]);assert.equal(g.choose(wrong[1]).type,'wrong');assert.equal(g.idleElapsed,19);
+  g.hint();assert.equal(g.advanceIdle(1).type,'overload');
+  assert.equal(g.hinted,null);g.advanceIdle(4);const h=g.hint();assert.equal(h.type,'hint');assert.equal(g.overload.remaining,6);
+  assert.equal(g.advanceIdle(6).type,'burnout');
 });

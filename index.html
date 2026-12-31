@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#080d18">
   <meta name="description" content="Koob — an endless arithmetic puzzle across the rotating faces of a sci-fi cube.">
-  <title>KOOB v0.2.1 — Arithmetic in orbit</title>
-  <link rel="stylesheet" href="./src/style.css?v=0.2.1">
+  <title>KOOB v0.3.0 — Arithmetic in orbit</title>
+  <link rel="stylesheet" href="./src/style.css?v=0.3.0">
 </head>
 <body>
   <canvas id="space" aria-hidden="true"></canvas>
@@ -26,6 +26,7 @@
         <div class="operation"><span id="operation-sign">+</span><div><h2 id="operation-title">Addition</h2><p id="operation-caption">Find two numbers that add to the target.</p></div></div>
         <div class="phase"><span id="phase-label">Next rotation</span><div class="phase-dots" id="phase-dots"></div></div>
       </div>
+      <div id="reactor-status" class="reactor-status"><span id="reactor-message" role="status">REACTOR STABLE</span><strong id="reactor-time"></strong></div>
       <div class="stage" id="stage">
         <div class="orbit orbit-outer"></div><div class="orbit orbit-inner"></div>
         <div class="cube-shadow"></div>
@@ -43,13 +44,13 @@
       <div class="readout" id="readout" aria-live="polite"><span id="expression">?</span><span id="feedback">Select two tiles</span></div>
       <div class="face-map" id="face-map" aria-label="Cube operation progression"></div>
     </section>
-    <footer><span><b>3</b> moves to recharge used tiles</span><span>3 mistakes · 20s idle reshuffle</span><button id="help" class="text-button" type="button">How to play</button></footer>
+    <footer><span><b>3</b> moves to recharge used tiles</span><span>3 mistakes · 20s until overload</span><button id="help" class="text-button" type="button">How to play</button></footer>
   </main>
   <dialog id="rules" class="dialog">
     <h2>Find the pair</h2>
     <p>Tap two available numbers to match the center target. Subtraction and division follow the order in which you choose the tiles.</p>
     <p>Correct pairs freeze for three more successful moves, then refresh. The cube turns after a few correct answers. Multiplication and division unlock as you progress.</p>
-    <p>Gold ×2 tiles double the points for a correct pair. Two free hints per run reveal a valid pair in the correct order. Every 10 consecutive correct answers increases the streak multiplier up to ×5. Three wrong answers end your run. If no answer is submitted for 20 seconds, available numbers reshuffle without a penalty.</p>
+    <p>Gold ×2 tiles double the points for a correct pair. Two free hints per run reveal a valid pair in the correct order. Every 10 consecutive correct answers increases the streak multiplier up to ×5. Three wrong answers end your run. After 20 seconds without a correct answer, available numbers reshuffle and one tile overheats. Use that orange number in your next correct equation within 10 seconds; a valid partner is always available. Unrelated correct pairs do not score or cost a mistake. If the warning expires, that tile goes offline. Solve a correct equation using a neighbor to restore it. If no valid equations remain, the reactor shuts down.</p>
     <button class="primary" id="close-rules" type="button">Back to Koob</button>
   </dialog>
   <dialog id="end" class="dialog end-dialog">
@@ -58,6 +59,6 @@
     <div class="end-details"><div>Correct <b id="end-correct">0</b></div><div>Longest streak <b id="end-streak">0</b></div></div>
     <button class="primary" id="again" type="button">Try again</button>
   </dialog>
-  <script type="module" src="./src/main.js?v=0.2.1"></script>
+  <script type="module" src="./src/main.js?v=0.3.0"></script>
 </body>
 </html>

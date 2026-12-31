@@ -11,6 +11,7 @@ export const MAX_MISTAKES = 3;
 export const FREE_HINTS = 2;
 export const BONUS_TILES = 3;
 export const IDLE_SHUFFLE_SECONDS = 20;
+export const OVERLOAD_SECONDS = 10;
 export const CONFIG = Object.freeze({ firstCap:16, maxCap:24, capStep:10, multiplyAt:20, divideAt:45, roundMin:4, roundMax:7 });
 const int = (rng, lo, hi) => lo + Math.floor(rng() * (hi - lo + 1));
 const pick = (rng, list) => list[int(rng, 0, list.length - 1)];
@@ -48,12 +49,13 @@ function randomValue(face, rng) {
   if (face.op === 'multiply') return int(rng, 2, Math.min(12, max));
   return int(rng, 1, max);
 }
-function usable(tile, move) { return tile && tile.lockUntil <= move; }
-export function findSolution(face, move, { nontrivial = false, bonus = false } = {}) {
+function usable(tile, move) { return tile && !tile.burned && tile.lockUntil <= move; }
+export function findSolution(face, move, { nontrivial = false, bonus = false, required = null } = {}) {
   for (let i=0; i<25; i++) {
     const a=face.tiles[i]; if (!usable(a,move)) continue;
     for (let j=0;j<25;j++) {
       const b=face.tiles[j]; if(i===j || !usable(b,move)) continue;
+      if(required!==null&&i!==required&&j!==required)continue;
       if (nontrivial && (face.op==='multiply' && (a.value===1||b.value===1) || face.op==='divide' && b.value===1)) continue;
       if(bonus && !a.bonus && !b.bonus) continue;
       if(answer(face.op,a.value,b.value)===face.target) return [i,j];
@@ -85,7 +87,7 @@ function ensureBonuses(face, move, rng) {
   }
 }
 function makeFace(op, cap, rng) {
-  const face={op,cap,target:targetFor(op,cap,rng),tiles:Array.from({length:25},(_,i)=>i===CENTER?null:{value:1,lockUntil:0,bonus:false})};
+  const face={op,cap,target:targetFor(op,cap,rng),tiles:Array.from({length:25},(_,i)=>i===CENTER?null:{value:1,lockUntil:0,bonus:false,burned:false})};
   for(const tile of face.tiles) if(tile) tile.value=randomValue(face,rng);
   // Seed several distinct-position solutions while keeping distractors.
   const slots=shuffle(face.tiles.flatMap((t,i)=>t?[i]:[]),rng);
@@ -102,7 +104,7 @@ export class KoobGame {
   constructor({rng=Math.random,best=0}={}) { this.rng=rng; this.best=Number.isFinite(best)?Math.max(0,Math.floor(best)):0; this.reset(); }
   reset() {
     this.correct=0;this.mistakes=0;this.score=0;this.streak=0;this.longest=0;
-    this.lastAvailable=2;this.faceIndex=0;this.round=1;this.remaining=roundLength(this.rng,0,0);this.selected=null;this.over=false;this.hints=FREE_HINTS;this.hinted=null;this.idleElapsed=0;
+    this.lastAvailable=2;this.faceIndex=0;this.round=1;this.remaining=roundLength(this.rng,0,0);this.selected=null;this.over=false;this.hints=FREE_HINTS;this.hinted=null;this.idleElapsed=0;this.overload=null;this.endReason=null;
     this.faces=OPERATIONS.map(({id})=>makeFace(id,CONFIG.firstCap,this.rng));
   }
   get face(){return this.faces[this.faceIndex];}
@@ -113,11 +115,18 @@ export class KoobGame {
     if(this.selected===index){this.selected=null;return {type:'deselect'};}
     if(this.selected===null){if(this.hinted&&this.hinted[0]!==index)this.hinted=null;this.selected=index;return {type:'select',index};}
     const first=this.selected,second=index,face=this.face,a=face.tiles[first].value,b=face.tiles[second].value;
-    this.selected=null;this.hinted=null;this.idleElapsed=0;const result=answer(face.op,a,b),expression={a,b,op:face.op,target:face.target,result};
+    this.selected=null;this.hinted=null;const result=answer(face.op,a,b),expression={a,b,op:face.op,target:face.target,result};
     if(result!==face.target){
-      this.mistakes++;this.streak=0;this.over=this.mistakes>=MAX_MISTAKES;
+      this.mistakes++;this.streak=0;this.over=this.mistakes>=MAX_MISTAKES;if(this.over)this.endReason='mistakes';
       return {type:'wrong',indices:[first,second],expression,over:this.over};
     }
+    // While the reactor warns, the next scored answer MUST use that tile.
+    // A mathematically valid unrelated pair is not a mistake, but it cannot
+    // consume a partner, reset the clock, or rotate away from the warning.
+    if(this.overload&&first!==this.overload.index&&second!==this.overload.index)
+      return {type:'need-hot',indices:[first,second],expression};
+    const cooled=Boolean(this.overload);
+    this.overload=null;this.idleElapsed=0;
     this.correct++;this.streak++;this.longest=Math.max(this.longest,this.streak);this.remaining--;
     const tier=Math.floor(this.streak/10);
     const bonus=face.tiles[first].bonus||face.tiles[second].bonus;
@@ -133,11 +142,22 @@ export class KoobGame {
         if(f===this.faceIndex)changes.push(i);
       }
     }
+    // Any orthogonally adjacent burnt tile is restored by a correct pair.
+    const recovered=[];
+    for(let i=0;i<25;i++){
+      const tile=face.tiles[i];if(!tile?.burned)continue;
+      if([first,second].some(j=>Math.abs(Math.floor(i/5)-Math.floor(j/5))+Math.abs(i%5-j%5)===1)){
+        tile.burned=false;tile.value=randomValue(face,this.rng);tile.lockUntil=0;recovered.push(i);
+      }
+    }
     let repair=[];
-    if(!findSolution(face,this.correct,{nontrivial:true})) repair=plantPair(face,this.correct,this.rng);
+    const free=face.tiles.flatMap((t,i)=>usable(t,this.correct)?[i]:[]);
+    if(!findSolution(face,this.correct,{nontrivial:true})&&free.length>=2) repair=plantPair(face,this.correct,this.rng,free);
     ensureBonuses(face,this.correct,this.rng);
-    const event={type:'correct',indices:[first,second],expression,points,bonus,milestone:this.streak%10===0?this.streak:0,changes:[...new Set([...changes,...repair])],turn:null};
+    const event={type:'correct',indices:[first,second],expression,points,bonus,cooled,recovered,milestone:this.streak%10===0?this.streak:0,changes:[...new Set([...changes,...repair,...recovered])],turn:null};
     if(this.remaining===0)event.turn=this.rotate();
+    else if(!findSolution(face,this.correct))this.failReactor();
+    event.over=this.over;
     return event;
   }
   rotate(){
@@ -159,20 +179,25 @@ export class KoobGame {
       const slots=shuffle(free,this.rng);
       for(let i=0;i+1<Math.min(10,slots.length);i+=2)plantPair(face,this.correct,this.rng,slots.slice(i,i+2));
     }
-    if(!findSolution(face,this.correct,{nontrivial:true}))plantPair(face,this.correct,this.rng);
+    if(!findSolution(face,this.correct,{nontrivial:true})){
+      const free=face.tiles.flatMap((t,i)=>usable(t,this.correct)?[i]:[]);
+      if(free.length>=2)plantPair(face,this.correct,this.rng,free);
+    }
+    if(!findSolution(face,this.correct))this.failReactor();
     ensureBonuses(face,this.correct,this.rng);
     return {from:previous,to:next,newOperation:unlockedNew};
   }
   hint(){
     if(this.over||this.hints<=0||this.hinted)return {type:'blocked'};
     // Prefer a bonus-scoring, nontrivial solution; preserve the required operand order.
-    const pair=findSolution(this.face,this.correct,{nontrivial:true,bonus:true})||findSolution(this.face,this.correct,{nontrivial:true})||findSolution(this.face,this.correct);
+    const required=this.overload?.index??null;
+    const pair=findSolution(this.face,this.correct,{nontrivial:true,bonus:true,required})||findSolution(this.face,this.correct,{nontrivial:true,required})||findSolution(this.face,this.correct,{required});
     if(!pair)return {type:'blocked'};
-    this.hints--;this.selected=null;this.hinted=pair;this.idleElapsed=0;
+    this.hints--;this.selected=null;this.hinted=pair;
     return {type:'hint',indices:[...pair],remaining:this.hints};
   }
   reshuffle(){
-    if(this.over)return {type:'blocked'};
+    if(this.over||this.overload)return {type:'blocked'};
     const face=this.face,free=face.tiles.flatMap((t,i)=>usable(t,this.correct)?[i]:[]);
     const original=free.map(i=>({value:face.tiles[i].value,bonus:face.tiles[i].bonus}));
     const next=shuffle([...original],this.rng);
@@ -185,10 +210,36 @@ export class KoobGame {
     this.selected=null;this.hinted=null;this.idleElapsed=0;
     return {type:'shuffle',indices:free};
   }
+  failReactor(){this.over=true;this.endReason='reactor';this.selected=null;this.hinted=null;this.overload=null;}
+  startOverload(){
+    // Warning selection happens AFTER the existing idle shuffle. Draw only
+    // from numbers which actually participate in an ordered legal equation.
+    const shuffleEvent=this.reshuffle();
+    if(shuffleEvent.type==='blocked')return null;
+    const face=this.face;
+    const candidates=face.tiles.flatMap((t,i)=>usable(t,this.correct)&&findSolution(face,this.correct,{nontrivial:true,required:i})?[i]:[]);
+    const fallback=findSolution(face,this.correct);
+    if(!candidates.length&&!fallback){this.failReactor();return {type:'reactor-end'};}
+    const index=pick(this.rng,candidates.length?candidates:fallback);
+    this.overload={index,remaining:OVERLOAD_SECONDS};
+    return {type:'overload',index,indices:shuffleEvent.indices};
+  }
+  burnOut(){
+    const index=this.overload.index,tile=this.face.tiles[index];
+    tile.burned=true;tile.bonus=false;tile.lockUntil=0;
+    this.overload=null;this.selected=null;this.hinted=null;this.idleElapsed=0;
+    if(!findSolution(this.face,this.correct))this.failReactor();
+    else ensureBonuses(this.face,this.correct,this.rng);
+    return {type:'burnout',index,over:this.over};
+  }
   advanceIdle(seconds,{paused=false}={}){
     if(this.over||paused||!Number.isFinite(seconds)||seconds<=0)return null;
+    if(this.overload){
+      this.overload.remaining=Math.max(0,this.overload.remaining-seconds);
+      return this.overload.remaining<=0?this.burnOut():null;
+    }
     this.idleElapsed+=seconds;
-    return this.idleElapsed>=IDLE_SHUFFLE_SECONDS?this.reshuffle():null;
+    return this.idleElapsed>=IDLE_SHUFFLE_SECONDS?this.startOverload():null;
   }
   cancel(){this.selected=null;this.hinted=null;}
 }

@@ -1,5 +1,5 @@
-import {KoobGame,OPERATIONS,CENTER,MAX_MISTAKES} from './game.js?v=0.2.1';
-import {createSpace,createEffects} from './effects.js?v=0.2.1';
+import {KoobGame,OPERATIONS,CENTER,MAX_MISTAKES,OVERLOAD_SECONDS} from './game.js?v=0.3.0';
+import {createSpace,createEffects} from './effects.js?v=0.3.0';
 
 const $=id=>document.getElementById(id);
 const bestKey='koob.personalBest.v1';
@@ -24,7 +24,8 @@ function createPanels(){
       const num=document.createElement('span');num.className='num';const lock=document.createElement('span');lock.className='lock-count';
       const bonus=document.createElement('span');bonus.className='bonus-mark';bonus.textContent='×2';
       const hint=document.createElement('span');hint.className='hint-mark';
-      b.append(num,lock,bonus,hint);b.addEventListener('click',()=>{if(!busy&&f===displayed&&f===game.faceIndex)choose(i);});panel.append(b);
+      const state=document.createElement('span');state.className='reactor-tile-status';
+      b.append(num,lock,bonus,hint,state);b.addEventListener('click',()=>{if(!busy&&f===displayed&&f===game.faceIndex)choose(i);});panel.append(b);
     }
   }
 }
@@ -32,8 +33,8 @@ function feedback(expression,message,kind=''){
   $('expression').textContent=expression;$('feedback').textContent=message;$('readout').className='readout'+(kind?' '+kind:'');
 }
 function selectedReadout(){
-  if(game.selected===null){feedback('?',game.hinted?'Follow hint: tap 1 then 2':'Select two tiles');return;}
-  const value=game.face.tiles[game.selected].value;feedback(value+' '+OPERATIONS[game.faceIndex].sign+' ? = '+game.face.target,game.hinted?'Tap hint 2':'Choose another tile');
+  if(game.selected===null){feedback('?',game.hinted?'Follow hint: tap 1 then 2':game.overload?'Use the overheating number':'Select two tiles');return;}
+  const value=game.face.tiles[game.selected].value;feedback(value+' '+OPERATIONS[game.faceIndex].sign+' ? = '+game.face.target,game.hinted?'Tap hint 2':game.overload?'Pair must include hot tile':'Choose another tile');
 }
 function renderFaces(){
   for(const [f,panel] of panels.entries()){
@@ -45,14 +46,18 @@ function renderFaces(){
       if(i===CENTER){child.textContent=data.target;child.setAttribute('aria-label','Target '+data.target);continue;}
       const tile=data.tiles[i],lock=Math.max(0,tile.lockUntil-game.correct),selected=f===game.faceIndex&&game.selected===i;
       child.querySelector('.num').textContent=tile.value;child.querySelector('.lock-count').textContent=lock?'❄ '+lock:'';
+      const hot=f===game.faceIndex&&game.overload?.index===i;
       const hintIndex=f===game.faceIndex&&game.hinted?game.hinted.indexOf(i):-1;
+      child.classList.toggle('burned',tile.burned);
+      child.classList.toggle('overheating',hot);
+      child.querySelector('.reactor-tile-status').textContent=tile.burned?'OFFLINE':hot?'HOT':'';
       child.classList.toggle('locked',lock>0);child.classList.toggle('selected',selected);
-      child.classList.toggle('bonus',Boolean(tile.bonus&&!lock));
+      child.classList.toggle('bonus',Boolean(tile.bonus&&!lock&&!tile.burned));
       child.classList.toggle('hinted',hintIndex>=0);
       child.querySelector('.hint-mark').textContent=hintIndex>=0?String(hintIndex+1):'';
-      child.disabled=!isActive||busy||lock>0||game.over;
+      child.disabled=!isActive||busy||lock>0||tile.burned||game.over;
       child.tabIndex=isActive&&!child.disabled?0:-1;child.setAttribute('aria-pressed',String(selected));
-      child.setAttribute('aria-label',tile.value+(lock?' frozen for '+lock+' more correct moves':(tile.bonus?' bonus double points':'')+(hintIndex>=0?' hint step '+(hintIndex+1):'')+(selected?' selected':'')));
+      child.setAttribute('aria-label',tile.value+(tile.burned?' burned out; solve a neighboring pair to restore':lock?' frozen for '+lock+' more correct moves':(hot?' overheating; must be used':'')+(tile.bonus?' bonus double points':'')+(hintIndex>=0?' hint step '+(hintIndex+1):'')+(selected?' selected':'')));
     }
   }
 }
@@ -77,7 +82,19 @@ function renderOperation(){
   const map=$('face-map');map.replaceChildren();
   OPERATIONS.forEach((op,i)=>{const e=document.createElement('span');e.className='face-chip'+(i===displayed?' active':'')+(i>=game.availableFaces?' locked':'');e.style.setProperty('--chip',op.color);const b=document.createElement('b');b.textContent=op.sign;e.append(b,document.createTextNode(op.title));e.setAttribute('aria-label',op.title+(i>=game.availableFaces?' locked':i===displayed?' active':' unlocked'));map.append(e);});
 }
-function render(){renderHUD();renderFaces();renderOperation();}
+function renderReactor(){
+  const warning=$('reactor-status');
+  const hot=!busy&&!game.over&&game.overload;
+  const burnt=game.faces[displayed].tiles.filter(t=>t?.burned).length;
+  warning.classList.toggle('warning',Boolean(hot));
+  warning.classList.toggle('damaged',!hot&&burnt>0);
+  const status=hot?'OVERLOAD · USE THE ORANGE TILE':burnt?burnt+' OFFLINE · solve beside to restore':'REACTOR STABLE';
+  if($('reactor-message').textContent!==status)$('reactor-message').textContent=status;
+  const time=hot?Math.ceil(hot.remaining)+'s':'';
+  if($('reactor-time').textContent!==time)$('reactor-time').textContent=time;
+  warning.style.setProperty('--heat-fill',hot?(hot.remaining/OVERLOAD_SECONDS*100)+'%':'0%');
+}
+function render(){renderHUD();renderFaces();renderOperation();renderReactor();}
 function midpoint(el){const r=el.getBoundingClientRect();return{x:r.left+r.width/2,y:r.top+r.height/2};}
 function pulse(el,cls){el.classList.remove(cls);void el.offsetWidth;el.classList.add(cls);later(()=>el.classList.remove(cls),650);}
 function flashStreak(streak){
@@ -88,20 +105,24 @@ function choose(index){
   const f=displayed,panel=panels[f];const event=game.choose(index);
   if(event.type==='blocked')return;
   if(event.type==='select'||event.type==='deselect'){renderFaces();renderHUD();selectedReadout();return;}
-  lastIdle=performance.now();
+  if(event.type==='correct')lastIdle=performance.now();
   const els=event.indices.map(i=>panel.children[i]);const pts=els.map(midpoint),{a,b,result,op,target}=event.expression,sign=OPERATIONS[f].sign;
   const expr=a+' '+sign+' '+b+' = '+(Number.isFinite(result)?result:'—');
+  if(event.type==='need-hot'){
+    render();feedback(expr,'Correct arithmetic · use the HOT tile','warning');return;
+  }
   if(event.type==='wrong'){
     render();els.forEach(el=>pulse(el,'wrong'));feedback(expr,'Target '+target+' · '+(MAX_MISTAKES-game.mistakes)+' left','error');
     if(event.over){busy=true;renderFaces();renderHUD();later(showEnd,520);}return;
   }
   // Render frozen values first; reward travels out from the actual tapped positions.
-  saveBest();renderHUD();renderFaces();
+  saveBest();renderHUD();renderFaces();renderReactor();
   els.forEach(el=>pulse(el,'hit'));pulse(panel.children[CENTER],'pulse');
   event.changes.forEach(i=>pulse(panel.children[i],'refresh'));
-  feedback(expr,'+'+event.points+' points'+(event.bonus?' · ×2 bonus':''),'correct');
+  feedback(expr,'+'+event.points+' points'+(event.bonus?' · ×2 bonus':'')+(event.cooled?' · reactor cooled':'')+(event.recovered.length?' · '+event.recovered.length+' restored':''),'correct');
   effect.reward(pts,midpoint(panel.children[CENTER]),event.bonus?'#ffd06d':OPERATIONS[f].color,event.points,event.bonus);
   if(event.milestone){flashStreak(event.milestone);effect.burst([midpoint(panel.children[CENTER])],'#9cf5ff',true);}
+  if(event.over&&!event.turn){busy=true;renderFaces();renderHUD();later(showEnd,520);return;}
   if(event.turn){busy=true;renderFaces();renderHUD();$('phase-label').textContent='Face complete';
     $('phase-dots').replaceChildren();later(()=>turn(event.turn),reduced.matches?120:310);}
   else renderOperation();
@@ -111,12 +132,12 @@ function turn(move){
   const difference=((move.to-move.from+6)%4)-2;angle-=difference*90;
   cube.style.transform='rotateY('+angle+'deg)';
   later(()=>{
-    displayed=move.to;busy=false;lastIdle=performance.now();render();feedback('?',move.newOperation?'New operation unlocked!':'Select two tiles'); 
+    displayed=move.to;busy=false;lastIdle=performance.now();render();if(game.over){showEnd();return;}feedback('?',move.newOperation?'New operation unlocked!':'Select two tiles'); 
   },reduced.matches?160:800);
 }
 function showEnd(){
   $('end-score').textContent=game.score;$('end-correct').textContent=game.correct;$('end-streak').textContent=game.longest;
-  $('end-note').textContent=game.score>0&&game.score===game.best?'Personal best! Ready for another orbit?':'Three mistakes. Every new run is a fresh start.';
+  $('end-note').textContent=game.endReason==='reactor'?'Reactor shutdown: no available equation remains.':game.score>0&&game.score===game.best?'Personal best! Ready for another orbit?':'Three mistakes. Every new run is a fresh start.';
   end.showModal();
 }
 function reset(){
@@ -129,13 +150,23 @@ let lastIdle=performance.now();
 setInterval(()=>{
   const now=performance.now(),dt=(now-lastIdle)/1000;lastIdle=now;
   const event=game.advanceIdle(dt,{paused:busy||rules.open||end.open||document.hidden});
-  if(event){render();event.indices.forEach(i=>pulse(panels[displayed].children[i],'refresh'));feedback('?','Numbers reshuffled · find a pair');}
+  if(event?.type==='overload'){
+    render();event.indices.forEach(i=>pulse(panels[displayed].children[i],'refresh'));
+    const tile=panels[displayed].children[event.index];effect.burst([midpoint(tile)],'#ff7844');
+    feedback('?','Overload! Use the orange tile in your next pair','warning');
+  }else if(event?.type==='burnout'){
+    render();effect.burst([midpoint(panels[displayed].children[event.index])],'#ff7448');
+    feedback('?',event.over?'Reactor shutdown':'Tile offline · solve beside it to restore','warning');
+    if(event.over){busy=true;renderFaces();renderHUD();later(showEnd,520);}
+  }else if(event?.type==='reactor-end'){
+    render();showEnd();
+  }else if(game.overload)renderReactor();
 },200);
 document.addEventListener('visibilitychange',()=>{lastIdle=performance.now();});
 $('hint').addEventListener('click',()=>{
   if(busy||rules.open||end.open)return;
   const event=game.hint();if(event.type!=='hint')return;
-  lastIdle=performance.now();render();selectedReadout();
+  render();selectedReadout();
 });
 $('restart').addEventListener('click',reset);$('again').addEventListener('click',reset);
 $('help').addEventListener('click',()=>{lastFocus=document.activeElement;rules.showModal();});

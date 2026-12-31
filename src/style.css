@@ -45,3 +45,23 @@ footer{display:flex;justify-content:space-between;align-items:center;gap:10px;bo
 .hint-button:disabled{opacity:.45;cursor:default}
 @media(max-width:620px){.hint-button{padding:6px 8px;font-size:12px;gap:5px}.hint-button b{min-width:17px;height:17px}.mast-actions{gap:5px}.tile.bonus .bonus-mark{bottom:3px;right:3px}.tile.locked::before{inset:4px 3px 2px}}
 @media(prefers-reduced-motion:reduce){.target.pulse{animation-duration:150ms}}
+
+/* Reactor heat states: orange warning, blackened recessed offline socket. */
+.reactor-status{position:relative;overflow:hidden;display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:26px;padding:4px 10px;border-radius:6px;border:1px solid #385262;background:#111d29;color:#85b5bf;font-size:11px;font-weight:700;letter-spacing:.07em}
+.reactor-status>*{position:relative;z-index:1}
+.reactor-status.warning{border-color:#ff804a;color:#ffbd91;background:#331913;box-shadow:0 0 14px #f66a2635}
+.reactor-status.warning::before{content:"";position:absolute;inset:0 auto 0 0;width:var(--heat-fill,100%);background:linear-gradient(90deg,#f3652630,#ff7a3352);transition:width 200ms linear}
+.reactor-status strong{font-size:15px;color:#ffd1b4;font-variant-numeric:tabular-nums}
+.reactor-status.damaged{color:#dea181;border-color:#815143;background:#281f22}
+.tile.overheating,.tile.overheating.bonus,.tile.overheating.selected{border:2px solid #ff8249;background:radial-gradient(ellipse at 45% 45%,#a33b16,#69220e 65%,#32130b);color:#fff4db;box-shadow:inset 0 0 15px #ff943f82,0 0 12px #ff6b2b99;animation:reactor-heat 1.3s ease-in-out infinite}
+.tile.overheating.selected{outline:2px solid #fff0d2;outline-offset:-4px}
+.tile .reactor-tile-status{display:none;position:absolute;bottom:4px;left:4px;font-size:clamp(8px,calc(var(--cube-size)*.02),11px);font-weight:800;letter-spacing:.04em}
+.tile.overheating .reactor-tile-status{display:block;color:#ffdaaa}
+.tile.burned{border:1px solid #482b25;background:linear-gradient(145deg,#07080c,#180d0c 60%,#2c1b17);box-shadow:inset 3px 5px 12px #000c,inset -1px -1px 1px #72402d96;color:#84655c;cursor:default}
+.tile.burned::before{inset:4px;background:repeating-linear-gradient(145deg,transparent 0 8px,#56342245 8px 9px);border:1px solid #3d2724}
+.tile.burned .num{opacity:.35;text-decoration:line-through}
+.tile.burned .reactor-tile-status{display:block;color:#c08b71;left:50%;transform:translateX(-50%);font-size:clamp(7px,calc(var(--cube-size)*.018),10px)}
+.readout.warning{border-color:#ff8a54}.readout.warning #feedback{color:#ffc0a0}
+@keyframes reactor-heat{0%,100%{box-shadow:inset 0 0 12px #ff8d3c52,0 0 5px #ff552e80}50%{box-shadow:inset 0 0 22px #ff9d5c99,0 0 15px #ff5b35b0}}
+@media(max-width:620px){.reactor-status{min-height:22px;font-size:10px;padding:3px 7px}.reactor-status strong{font-size:12px}.tile .reactor-tile-status{bottom:3px;left:3px}.tile.burned .reactor-tile-status{left:50%}}
+@media(prefers-reduced-motion:reduce){.tile.overheating{animation:none}.reactor-status.warning::before{transition:none}}
