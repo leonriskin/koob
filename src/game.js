@@ -1,22 +1,51 @@
-// Koob: pure arithmetic and progression. No DOM, clock, or rendering dependency.
+// Koob: pure arithmetic, timer, and progression. No DOM, clock, or rendering.
+import {
+  CONFIG,
+  SPECIALS,
+  timeBonusSeconds,
+  stageFromCorrect,
+  stageRules,
+  gentleTargetMax,
+  gentleSubtractMax,
+  unlockedFaces,
+  streakMultiplier,
+  difficultyAt,
+  lockLongChance,
+  bonusAttemptChance,
+  valueCapAt,
+  ringsFor,
+  boardSizeForRings,
+  centerOf,
+  clampValue,
+  pairScore
+} from './config.js';
+
+export {
+  CONFIG,
+  SPECIALS,
+  timeBonusSeconds,
+  stageFromCorrect,
+  stageRules,
+  gentleTargetMax,
+  gentleSubtractMax,
+  unlockedFaces,
+  streakMultiplier,
+  difficultyAt,
+  valueCapAt,
+  ringsFor,
+  centerOf
+};
+
 export const OPERATIONS = [
-  { id: 'add', sign: '+', title: 'Addition', color: '#55e5ff' },
-  { id: 'subtract', sign: '−', title: 'Subtraction', color: '#ffb576' },
-  { id: 'multiply', sign: '×', title: 'Multiplication', color: '#a5a0ff' },
-  { id: 'divide', sign: '÷', title: 'Division', color: '#77e6b5' }
+  { id: 'add', sign: '+', title: 'Addition', color: '#2f8a57' },
+  { id: 'subtract', sign: '−', title: 'Subtraction', color: '#2f6fbf' },
+  { id: 'multiply', sign: '×', title: 'Multiplication', color: '#d07a22' },
+  { id: 'divide', sign: '÷', title: 'Division', color: '#7a4fb0' }
 ];
-export const CENTER = 12;
-export const LOCK_MOVES = 3;
-export const MAX_MISTAKES = 3;
-export const FREE_HINTS = 2;
-export const BONUS_TILES = 3;
-export const IDLE_SHUFFLE_SECONDS = 20;
-export const OVERLOAD_SECONDS = 10;
-export const CONFIG = Object.freeze({ firstCap:16, maxCap:24, capStep:10, multiplyAt:20, divideAt:45, roundMin:4, roundMax:7 });
-const int = (rng, lo, hi) => lo + Math.floor(rng() * (hi - lo + 1));
+
+const int = (rng, lo, hi) => lo + Math.floor(rng() * (Math.max(lo, hi) - lo + 1));
 const pick = (rng, list) => list[int(rng, 0, list.length - 1)];
-export function valueCap(correct) { return Math.min(CONFIG.maxCap, CONFIG.firstCap + Math.floor(correct / CONFIG.capStep)); }
-export function unlockedFaces(correct) { return correct >= CONFIG.divideAt ? 4 : correct >= CONFIG.multiplyAt ? 3 : 2; }
+
 export function answer(op, a, b) {
   switch (op) {
     case 'add': return a + b;
@@ -26,267 +55,768 @@ export function answer(op, a, b) {
     default: return NaN;
   }
 }
-export function pairsFor(op, target, cap) {
+
+export function pairsFor(face) {
   const result = [];
-  for (let a = 1; a <= cap; a++) for (let b = 1; b <= cap; b++) {
-    if (answer(op, a, b) === target) result.push([a, b]);
+  const rules = face.rules;
+  if (face.op === 'add' || face.op === 'subtract') {
+    for (let a = 1; a <= rules.tileMax; a++) for (let b = 1; b <= rules.tileMax; b++) {
+      if (answer(face.op, a, b) === face.target) result.push([a, b]);
+    }
+    return result;
+  }
+  if (face.op === 'multiply') {
+    for (let a = 2; a <= rules.factorMax; a++) for (let b = 2; b <= rules.factorMax; b++) {
+      if (a * b === face.target && a * b <= rules.productMax) result.push([a, b]);
+    }
+    return result;
+  }
+  for (let factor = 2; factor <= rules.factorMax; factor++) {
+    for (let quotient = 2; quotient <= rules.factorMax; quotient++) {
+      const dividend = factor * quotient;
+      if (dividend <= rules.dividendMax && quotient === face.target) result.push([dividend, factor]);
+    }
   }
   return result;
 }
-function dynamicTarget(op){return op==='multiply'||op==='divide';}
-function targetFor(op, cap, rng, previous=null) {
-  if (op === 'add') return cap;
-  if (op === 'subtract') return int(rng, 3, Math.min(10, cap - 4));
-  if (op === 'multiply') {
-    const candidates = [6,8,9,10,12,14,15,16,18,20,21,24].filter(n => n <= cap);
-    return pick(rng, candidates.filter(n=>n!==previous));
+
+function orderedOp(op) { return op === 'subtract' || op === 'divide'; }
+function dynamicEvery(op) {
+  return op === 'multiply' || op === 'divide' ? CONFIG.mulDivTargetEvery : null;
+}
+
+export function usable(tile, move) {
+  return Boolean(tile) && tile.lockUntil <= move;
+}
+
+export function findSolution(face, move, { bonus = false, required = null } = {}) {
+  const found = listSolutions(face, move, { bonus, required });
+  return found[0] || null;
+}
+
+export function distinctPairCount(face, move) {
+  const seen = new Set();
+  for (const [i, j] of listSolutions(face, move)) {
+    if (face.op === 'subtract' || face.op === 'divide') seen.add(i + ':' + j);
+    else seen.add(Math.min(i, j) + ':' + Math.max(i, j));
   }
-  const candidates=Array.from({length:Math.min(6,Math.floor(cap/3))-1},(_,i)=>i+2);
-  return pick(rng,candidates.filter(n=>n!==previous));
+  return seen.size;
 }
-function randomValue(face, rng) {
-  const max = face.cap;
-  return int(rng, 1, max);
-}
-function usable(tile, move) { return tile && !tile.burned && tile.lockUntil <= move; }
-export function findSolution(face, move, { nontrivial = false, bonus = false, required = null } = {}) {
-  for (let i=0; i<25; i++) {
-    const a=face.tiles[i]; if (!usable(a,move)) continue;
-    for (let j=0;j<25;j++) {
-      const b=face.tiles[j]; if(i===j || !usable(b,move)) continue;
-      if(required!==null&&i!==required&&j!==required)continue;
-      if (nontrivial && (face.op==='multiply' && (a.value===1||b.value===1) || face.op==='divide' && b.value===1)) continue;
-      if(bonus && !a.bonus && !b.bonus) continue;
-      if(answer(face.op,a.value,b.value)===face.target) return [i,j];
+
+export function listSolutions(face, move, { bonus = false, required = null } = {}) {
+  const found = [];
+  const n = face.tiles.length;
+  for (let i = 0; i < n; i++) {
+    const a = face.tiles[i];
+    if (!usable(a, move)) continue;
+    for (let j = 0; j < n; j++) {
+      const b = face.tiles[j];
+      if (i === j || !usable(b, move)) continue;
+      if (required !== null && i !== required && j !== required) continue;
+      if (bonus && !a.special && !b.special) continue;
+      if (answer(face.op, a.value, b.value) === face.target) found.push([i, j]);
     }
   }
-  return null;
+  return found;
 }
-function shuffle(list,rng) { for(let i=list.length-1;i>0;i--){const j=int(rng,0,i);[list[i],list[j]]=[list[j],list[i]];}return list; }
+
+function shuffle(list, rng) {
+  for (let i = list.length - 1; i > 0; i--) {
+    const j = int(rng, 0, i);
+    [list[i], list[j]] = [list[j], list[i]];
+  }
+  return list;
+}
+
+function randomValue(face, rng) {
+  const rules = face.rules;
+  if (face.op === 'multiply') return int(rng, 2, rules.factorMax);
+  if (face.op === 'divide') {
+    if (rng() < 0.45) return int(rng, 2, rules.factorMax);
+    const factor = int(rng, 2, rules.factorMax);
+    const quotient = int(rng, 2, rules.factorMax);
+    return Math.min(rules.dividendMax, factor * quotient);
+  }
+  return int(rng, 1, rules.tileMax);
+}
+
+function addTarget(face, rng, previous) {
+  const lo = face.rules.targetMin;
+  const hi = Math.min(face.cap, face.rules.targetMax, face.rules.tileMax * 2);
+  const choices = [];
+  for (let n = lo; n <= hi; n++) if (n !== previous) choices.push(n);
+  return pick(rng, choices.length ? choices : [lo]);
+}
+
+function subtractTarget(face, rng, previous) {
+  const hi = Math.max(2, Math.min(face.rules.targetMax, face.rules.tileMax - 1, 12 + face.rules.stage * 2));
+  const choices = [];
+  for (let n = 2; n <= hi; n++) if (n !== previous) choices.push(n);
+  return pick(rng, choices.length ? choices : [2]);
+}
+
+function multiplyTarget(face, rng, previous) {
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const a = int(rng, 2, face.rules.factorMax);
+    const b = int(rng, 2, face.rules.factorMax);
+    const product = a * b;
+    if (product !== previous && product <= face.rules.productMax && product <= face.cap) return product;
+  }
+  const valid = [];
+  for (let a = 2; a <= face.rules.factorMax; a++) for (let b = 2; b <= face.rules.factorMax; b++) {
+    const product = a * b;
+    if (product !== previous && product <= face.rules.productMax && product <= face.cap) valid.push(product);
+  }
+  return valid.length ? pick(rng, valid) : 4;
+}
+
+function divideTarget(face, rng, previous) {
+  const hi = Math.min(face.rules.factorMax, CONFIG.mulDivTargetCap, face.rules.targetMax || CONFIG.mulDivTargetCap);
+  const choices = [];
+  for (let n = 2; n <= hi; n++) if (n !== previous) choices.push(n);
+  return pick(rng, choices.length ? choices : [2]);
+}
+
+function targetFits(face) {
+  const rules = face.rules;
+  const target = face.target;
+  if (!Number.isFinite(target) || target < 1 || target > face.cap) return false;
+  if (face.op === 'add') return target >= rules.targetMin && target <= Math.min(rules.targetMax, rules.tileMax * 2, face.cap);
+  if (face.op === 'subtract') return target >= 2 && target < rules.tileMax;
+  if (face.op === 'multiply') return pairsFor(face).length > 0;
+  return target >= 2 && target <= rules.factorMax;
+}
+
+function targetFor(face, rng, previous = null) {
+  if (face.op === 'add') return addTarget(face, rng, previous);
+  if (face.op === 'subtract') return subtractTarget(face, rng, previous);
+  if (face.op === 'multiply') return multiplyTarget(face, rng, previous);
+  return divideTarget(face, rng, previous);
+}
+
 function plantPair(face, move, rng, indices) {
-  const free=indices ?? face.tiles.flatMap((t,i)=>usable(t,move)?[i]:[]);
-  if(free.length<2) throw new Error('Not enough unlocked tiles');
-  const pair=pick(rng,pairsFor(face.op,face.target,face.cap));
-  const [i,j]=shuffle([...free],rng);
-  face.tiles[i].value=pair[0]; face.tiles[j].value=pair[1]; return [i,j];
+  const free = indices ?? face.tiles.flatMap((tile, i) => usable(tile, move) ? [i] : []);
+  if (free.length < 2) return null;
+  const options = pairsFor(face);
+  if (!options.length) return null;
+  const pair = pick(rng, options);
+  const [i, j] = shuffle([...free], rng);
+  face.tiles[i].value = clampValue(pair[0], face.cap);
+  face.tiles[j].value = clampValue(pair[1], face.cap);
+  return [i, j];
 }
-// Multiplication and division must offer genuine different equations, not
-// just the same factors in reverse order. Reserve a separate pair of usable
-// sockets for the identity equation (n×1 or n÷1) and at least one nontrivial
-// equation. When there is space, also seed a third distinct equation.
-// Existing matching numbers are reused, so only missing values change.
-function ensureDynamicPairs(face,move,rng){
-  const free=face.tiles.flatMap((t,i)=>usable(t,move)?[i]:[]);
-  if(free.length<2)return [];
-  const identity=face.op==='multiply'?[1,face.target]:[face.target,1];
-  const choices=pairsFor(face.op,face.target,face.cap).filter(([a,b])=>
-    face.op==='multiply'?a>1&&b>1&&a<=b:b>1);
-  const reserved=new Set(),changed=[];
-  const pool=()=>free.filter(i=>!reserved.has(i));
-  function place([a,b]){
-    const available=pool();
-    if(available.length<2)return;
-    const matchingA=available.find(i=>face.tiles[i].value===a);
-    const matchingB=available.find(i=>i!==matchingA&&face.tiles[i].value===b);
-    // Preserve an existing matching operand when choosing the other socket.
-    const i=matchingA??pick(rng,available.filter(i=>i!==matchingB));
-    const j=matchingB??pick(rng,available.filter(j=>j!==i));
-    reserved.add(i);reserved.add(j);
-    for(const [k,v] of [[i,a],[j,b]])if(face.tiles[k].value!==v){face.tiles[k].value=v;changed.push(k);}
+
+function unlockUntilFree(face, move, needed = 2) {
+  const locked = face.tiles
+    .map((tile, i) => tile && tile.lockUntil > move ? [i, tile.lockUntil] : null)
+    .filter(Boolean)
+    .sort((a, b) => a[1] - b[1]);
+  let free = face.tiles.filter(tile => usable(tile, move)).length;
+  const opened = [];
+  for (const [i] of locked) {
+    if (free >= needed) break;
+    face.tiles[i].lockUntil = 0;
+    opened.push(i);
+    free++;
   }
-  function existingCount([a,b]){
-    const available=pool();
-    const i=available.find(i=>face.tiles[i].value===a);
-    return Number(i!==undefined)+Number(available.some(j=>j!==i&&face.tiles[j].value===b));
+  return opened;
+}
+
+function specialIndex(face, move) {
+  return face.tiles.findIndex(tile => usable(tile, move) && tile.special);
+}
+
+function ensureBonusPair(face, move, rng) {
+  const index = specialIndex(face, move);
+  if (index < 0) return [];
+  if (findSolution(face, move, { bonus: true, required: index })) return [];
+  const partners = face.tiles.flatMap((tile, i) => usable(tile, move) && i !== index ? [i] : []);
+  if (!partners.length) return [];
+  const options = pairsFor(face);
+  if (!options.length) return [];
+  const pair = pick(rng, options);
+  const partner = pick(rng, partners);
+  face.tiles[index].value = clampValue(pair[0], face.cap);
+  face.tiles[partner].value = clampValue(pair[1], face.cap);
+  return [index, partner];
+}
+
+function wantedPairs(face, move) {
+  if (move < 15) return face.size >= 7 ? 3 : 3;
+  return 2;
+}
+
+function minPairs(move) {
+  return move < 15 ? 2 : 1;
+}
+
+function reshuffleOpen(face, move, rng) {
+  const changed = [];
+  for (let i = 0; i < face.tiles.length; i++) {
+    const tile = face.tiles[i];
+    if (!usable(tile, move)) continue;
+    tile.value = randomValue(face, rng);
+    changed.push(i);
   }
-  function takeNontrivial(){
-    if(!choices.length)return;
-    const rank=Math.max(...choices.map(existingCount));
-    const option=pick(rng,choices.filter(pair=>existingCount(pair)===rank));
-    choices.splice(choices.indexOf(option),1);place(option);
-  }
-  // Four slots are enough for identity + a different equation in all cases.
-  // With only two/three available sockets, preserve a nontrivial solution.
-  if(free.length>=4)place(identity);
-  takeNontrivial();
-  if(reserved.size===0)place(identity);
-  if(pool().length>=2)takeNontrivial();
   return changed;
 }
-// Keep three bonus tiles among the active numbers, with at least one usable bonus pair.
-function ensureBonuses(face, move, rng) {
-  const free=face.tiles.flatMap((t,i)=>usable(t,move)?[i]:[]);
-  for(const tile of face.tiles) if(tile&&!usable(tile,move)) tile.bonus=false;
-  const marked=free.filter(i=>face.tiles[i].bonus);
-  const empty=shuffle(free.filter(i=>!face.tiles[i].bonus),rng);
-  while(marked.length>BONUS_TILES) face.tiles[marked.pop()].bonus=false;
-  while(marked.length<BONUS_TILES&&empty.length) {
-    const i=empty.pop();face.tiles[i].bonus=true;marked.push(i);
+
+function ensureSolvable(face, move, rng) {
+  const changed = [];
+  if (face.tiles.filter(tile => usable(tile, move)).length < 2) {
+    changed.push(...unlockUntilFree(face, move, 2));
   }
-  if(marked.length&&!findSolution(face,move,{nontrivial:true,bonus:true})){
-    const pair=findSolution(face,move,{nontrivial:true});
-    if(pair){face.tiles[marked.pop()].bonus=false;face.tiles[pick(rng,pair)].bonus=true;}
+  let guard = 0;
+  while (distinctPairCount(face, move) < wantedPairs(face, move) && guard++ < 8) {
+    const used = new Set(listSolutions(face, move).flat());
+    const free = face.tiles.flatMap((tile, i) => usable(tile, move) && !used.has(i) ? [i] : []);
+    const planted = plantPair(face, move, rng, free.length >= 2 ? free : null);
+    if (!planted) break;
+    changed.push(...planted);
   }
+  changed.push(...ensureBonusPair(face, move, rng));
+  if (distinctPairCount(face, move) < minPairs(move) || !findSolution(face, move)) {
+    changed.push(...reshuffleOpen(face, move, rng));
+    const planted = plantPair(face, move, rng);
+    if (planted) changed.push(...planted);
+    guard = 0;
+    while (distinctPairCount(face, move) < minPairs(move) && guard++ < 6) {
+      const plantedMore = plantPair(face, move, rng);
+      if (!plantedMore) break;
+      changed.push(...plantedMore);
+    }
+  }
+  if (face.tiles.filter(tile => usable(tile, move)).length < 2) {
+    changed.push(...unlockUntilFree(face, move, 2));
+  }
+  return [...new Set(changed)];
 }
-function makeFace(op, cap, rng) {
-  const face={op,cap,target:targetFor(op,cap,rng),tiles:Array.from({length:25},(_,i)=>i===CENTER?null:{value:1,lockUntil:0,bonus:false,burned:false})};
-  for(const tile of face.tiles) if(tile) tile.value=randomValue(face,rng);
-  // Seed several distinct-position solutions while keeping distractors.
-  const slots=shuffle(face.tiles.flatMap((t,i)=>t?[i]:[]),rng);
-  if(dynamicTarget(op))ensureDynamicPairs(face,0,rng);
-  else for(let i=0;i<10;i+=2) plantPair(face,0,rng,slots.slice(i,i+2));
-  ensureBonuses(face,0,rng);
+
+function makeTile() {
+  return { value: 1, lockUntil: 0, special: null };
+}
+
+function remapTiles(face, nextSize, rng) {
+  const prevSize = face.size;
+  const prev = face.tiles;
+  const next = Array.from({ length: nextSize * nextSize }, () => null);
+  const grown = [];
+  const shift = (nextSize - prevSize) / 2;
+  for (let r = 0; r < nextSize; r++) {
+    for (let c = 0; c < nextSize; c++) {
+      const i = r * nextSize + c;
+      if (i === centerOf(nextSize)) continue;
+      const or = r - shift;
+      const oc = c - shift;
+      if (or >= 0 && oc >= 0 && or < prevSize && oc < prevSize) {
+        const old = prev[or * prevSize + oc];
+        next[i] = old && (or * prevSize + oc) !== centerOf(prevSize) ? old : makeTile();
+        if (!old || (or * prevSize + oc) === centerOf(prevSize)) {
+          next[i].value = randomValue(face, rng);
+          grown.push(i);
+        }
+      } else {
+        next[i] = makeTile();
+        next[i].value = randomValue(face, rng);
+        grown.push(i);
+      }
+    }
+  }
+  face.size = nextSize;
+  face.tiles = next;
+  return grown;
+}
+
+const OP_STAGE = { add: 1, subtract: 2, multiply: 3, divide: 5 };
+
+function rulesFor(op, stage, cap, correct = 0, adaptNotch = 0, subtractCorrect = 0) {
+  const rules = { ...stageRules(Math.max(stage, OP_STAGE[op] || 1), cap) };
+  if (op === 'add') {
+    const gentle = gentleTargetMax(correct, adaptNotch);
+    rules.targetMax = cap > CONFIG.earlyCap ? Math.min(cap, Math.max(gentle, cap - adaptNotch * CONFIG.targetRampStepDown)) : Math.min(rules.targetMax, gentle, CONFIG.earlyCap);
+  }
+  if (op === 'subtract') {
+    const gentle = gentleSubtractMax(subtractCorrect, adaptNotch);
+    rules.tileMax = Math.min(rules.tileMax, gentle, cap);
+    rules.targetMax = Math.min(rules.targetMax, gentle, Math.max(2, rules.tileMax - 1));
+  }
+  if (op === 'multiply' || op === 'divide') {
+    rules.productMax = Math.min(CONFIG.mulDivTargetCap, rules.productMax);
+    rules.dividendMax = Math.min(rules.dividendMax, CONFIG.earlyCap);
+    rules.factorMax = Math.min(rules.factorMax, CONFIG.mulDivTargetCap);
+    rules.targetMax = Math.min(CONFIG.mulDivTargetCap, rules.productMax || rules.factorMax);
+  }
+  return rules;
+}
+
+function capFor(op, cap) {
+  return op === 'multiply' || op === 'divide' ? Math.min(cap, CONFIG.earlyCap) : cap;
+}
+
+function makeFace(op, rules, cap, size, rng) {
+  const face = {
+    op,
+    rules,
+    size,
+    cap,
+    target: 10,
+    targetIn: dynamicEvery(op) ?? int(rng, CONFIG.addSubTargetEveryMin, CONFIG.addSubTargetEveryMax),
+    tiles: []
+  };
+  remapTiles(face, size, rng);
+  face.target = targetFor(face, rng);
+  for (const tile of face.tiles) if (tile) tile.value = randomValue(face, rng);
+  ensureSolvable(face, 0, rng);
   return face;
 }
-function roundLength(rng, face, correct) {
-  // Subtraction's first rotation is five correct answers; later intervals vary.
-  if(face===1 && correct<=7) return 5;
-  return int(rng,CONFIG.roundMin,CONFIG.roundMax);
+
+function roundLength(rng, faceIndex, correct) {
+  if (faceIndex === 1 && correct <= 16) return CONFIG.firstSubtractRound;
+  return int(rng, CONFIG.roundMin, CONFIG.roundMax);
 }
+
+function cubeHasSpecial(faces) {
+  return faces.some(face => face.tiles.some(tile => tile?.special));
+}
+
+function nextUnlockedFace(from, available) {
+  if (available <= 1) return 0;
+  return (from + 1) % available;
+}
+
 export class KoobGame {
-  constructor({rng=Math.random,best=0}={}) { this.rng=rng; this.best=Number.isFinite(best)?Math.max(0,Math.floor(best)):0; this.reset(); }
-  reset() {
-    this.correct=0;this.mistakes=0;this.score=0;this.streak=0;this.longest=0;
-    this.lastAvailable=2;this.faceIndex=0;this.round=1;this.remaining=roundLength(this.rng,0,0);this.selected=null;this.over=false;this.hints=FREE_HINTS;this.hinted=null;this.idleElapsed=0;this.overload=null;this.endReason=null;
-    this.faces=OPERATIONS.map(({id})=>makeFace(id,CONFIG.firstCap,this.rng));
+  constructor({ rng = Math.random, best = 0, zen = false, maxSize = 7 } = {}) {
+    this.rng = rng;
+    this.best = Number.isFinite(best) ? Math.max(0, Math.floor(best)) : 0;
+    this.zen = Boolean(zen);
+    this.maxSize = maxSize >= 7 ? 7 : 5;
+    this.reset();
   }
-  get face(){return this.faces[this.faceIndex];}
-  get cap(){return valueCap(this.correct);}
-  get availableFaces(){return unlockedFaces(this.correct);}
+
+  reset() {
+    this.correct = 0;
+    this.subtractCorrect = 0;
+    this.mistakes = 0;
+    this.mistakeRun = 0;
+    this.adaptNotch = 0;
+    this.recoverStreak = 0;
+    this.sawtoothLeft = 0;
+    this.score = 0;
+    this.streak = 0;
+    this.longest = 0;
+    this.multiplier = 1;
+    this.timeLeft = CONFIG.startSeconds;
+    this.playSeconds = 0;
+    this.warned = false;
+    this.lastAvailable = 1;
+    this.pendingUnlock = null;
+    this.faceIndex = 0;
+    this.round = 1;
+    this.remaining = roundLength(this.rng, 0, 0);
+    this.selected = null;
+    this.over = false;
+    this.hints = CONFIG.hintsPerRun;
+    this.hinted = null;
+    this.endReason = null;
+    this.bonusCooldownUntil = 0;
+    this.bonusMisses = 0;
+    this.bonusesCollected = 0;
+    this.starLeft = 0;
+    this.freezeLeft = 0;
+    this.lastCorrectAt = -999;
+    this.lateStartedAt = null;
+    this.startBest = this.best;
+    this.peakRings = 2;
+    this.grown = [];
+    this.faces = OPERATIONS.map(({ id }) => makeFace(id, rulesFor(id, 1, CONFIG.earlyCap, 0, 0), capFor(id, CONFIG.earlyCap), 5, this.rng));
+    this.syncRules();
+  }
+
+  get face() { return this.faces[this.faceIndex]; }
+  get baseStage() { return stageFromCorrect(this.correct); }
+  get stage() {
+    let stage = this.baseStage;
+    if (this.sawtoothLeft > 0) stage = Math.max(1, stage - 1);
+    stage = Math.max(1, stage - this.adaptNotch);
+    return stage;
+  }
+  get rules() { return stageRules(this.stage, this.cap); }
+  get cap() { return valueCapAt(this.playSeconds, this.correct, this.lateStartedAt); }
+  get operationStage() { return Math.max(1, this.baseStage - this.adaptNotch); }
+  get availableFaces() { return unlockedFaces(this.operationStage); }
+  get difficulty() { return difficultyAt(this.stage); }
+  get boardSize() { return boardSizeForRings(this.peakRings); }
+  get center() { return centerOf(this.boardSize); }
+
+  noteLateCap() {
+    if (this.lateStartedAt === null && (this.playSeconds >= CONFIG.lateCapAfterSeconds || this.correct >= CONFIG.lateCapAfterCorrect)) {
+      this.lateStartedAt = this.playSeconds;
+    }
+  }
+
+  addTime(seconds) {
+    if (this.zen) return 0;
+    const before = this.timeLeft;
+    this.timeLeft = Math.min(CONFIG.timeCap, this.timeLeft + Math.max(0, seconds));
+    return this.timeLeft - before;
+  }
+
+  syncRules() {
+    this.noteLateCap();
+    const rings = ringsFor(this.correct, this.maxSize);
+    if (rings > this.peakRings) this.peakRings = rings;
+    const size = this.boardSize;
+    const cap = this.cap;
+    const grown = [];
+    for (const face of this.faces) {
+      const faceCap = capFor(face.op, cap);
+      const rules = rulesFor(face.op, this.stage, faceCap, this.correct, this.adaptNotch, this.subtractCorrect);
+      face.rules = rules;
+      face.cap = faceCap;
+      if (face.size !== size) grown.push(...remapTiles(face, size, this.rng).map(i => ({ face, i })));
+      if (!targetFits(face)) {
+        face.target = targetFor(face, this.rng, face.target);
+        face.targetIn = dynamicEvery(face.op) ?? int(this.rng, CONFIG.addSubTargetEveryMin, CONFIG.addSubTargetEveryMax);
+      }
+      for (const tile of face.tiles) {
+        if (!tile) continue;
+        if (face.op === 'multiply' && (tile.value < 2 || tile.value > rules.factorMax)) tile.value = randomValue(face, this.rng);
+        else if (tile.value > faceCap || tile.value > rules.tileMax || tile.value < 1) tile.value = randomValue(face, this.rng);
+      }
+      ensureSolvable(face, this.correct, this.rng);
+    }
+    this.grown = grown.filter(item => item.face === this.face).map(item => item.i);
+    return this.grown;
+  }
+
+  noteUnlocks() {
+    const count = this.availableFaces;
+    if (count > this.lastAvailable) {
+      this.pendingUnlock = count - 1;
+      this.remaining = Math.min(this.remaining, CONFIG.unlockAppearWithin);
+    }
+    if (count < this.lastAvailable) this.pendingUnlock = null;
+    this.lastAvailable = count;
+  }
+
+  retreatIfLocked() {
+    if (this.faceIndex < this.availableFaces) return null;
+    const previous = this.faceIndex;
+    const next = Math.max(0, this.availableFaces - 1);
+    this.faceIndex = next;
+    this.remaining = roundLength(this.rng, next, this.correct);
+    this.syncRules();
+    const reopened = this.reopenFace(next);
+    ensureSolvable(this.face, this.correct, this.rng);
+    return {
+      from: previous,
+      to: next,
+      newOperation: false,
+      reopened,
+      bonusIndex: null,
+      changes: reopened,
+      steps: (next - previous + 4) % 4 || 4
+    };
+  }
+
+  chooseLockMoves() {
+    return this.rng() < lockLongChance(this.difficulty) ? CONFIG.lockMovesLong : CONFIG.lockMovesShort;
+  }
+
+  reopenFace(faceIndex) {
+    const face = this.faces[faceIndex];
+    const reopened = [];
+    for (let i = 0; i < face.tiles.length; i++) {
+      const tile = face.tiles[i];
+      if (tile && tile.lockUntil > 0 && tile.lockUntil <= this.correct) {
+        tile.lockUntil = 0;
+        tile.special = null;
+        tile.value = randomValue(face, this.rng);
+        reopened.push(i);
+      }
+    }
+    return reopened;
+  }
+
+  maybeSpawnBonus(reopened) {
+    if (this.playSeconds < CONFIG.bonusDelaySeconds) return null;
+    if (this.correct < this.bonusCooldownUntil) return null;
+    if (cubeHasSpecial(this.faces)) return null;
+    if (!reopened.length) return null;
+    const chance = bonusAttemptChance(this.difficulty, this.bonusMisses);
+    if (this.rng() > chance) {
+      this.bonusMisses += 1;
+      return null;
+    }
+    const index = pick(this.rng, reopened);
+    this.face.tiles[index].special = pick(this.rng, SPECIALS);
+    this.bonusMisses = 0;
+    return index;
+  }
+
+  maybeChangeTarget(face) {
+    face.targetIn -= 1;
+    if (face.targetIn > 0) return null;
+    face.target = targetFor(face, this.rng, face.target);
+    face.targetIn = dynamicEvery(face.op) ?? int(this.rng, CONFIG.addSubTargetEveryMin, CONFIG.addSubTargetEveryMax);
+    return face.target;
+  }
+
+  noteMistakeAdapt() {
+    this.mistakeRun += 1;
+    this.recoverStreak = 0;
+    if (this.mistakeRun >= CONFIG.adaptMistakes) {
+      this.adaptNotch = Math.min(2, this.adaptNotch + 1);
+      this.mistakeRun = 0;
+    }
+  }
+
+  noteCleanAdapt() {
+    this.mistakeRun = 0;
+    this.recoverStreak += 1;
+    if (this.adaptNotch > 0 && this.recoverStreak >= CONFIG.adaptRecoverStreak) {
+      this.adaptNotch -= 1;
+      this.recoverStreak = 0;
+    }
+  }
+
+  applySpecial(kind) {
+    if (!kind) return { kind: null, added: 0, burst: false };
+    this.bonusesCollected += 1;
+    this.bonusCooldownUntil = this.correct + CONFIG.bonusCooldownMoves;
+    if (kind === 'time') return { kind, added: this.addTime(CONFIG.specialTimeSeconds), burst: false };
+    if (kind === 'freeze') {
+      if (!this.zen) this.freezeLeft = Math.max(this.freezeLeft, CONFIG.freezeSeconds);
+      return { kind, added: 0, burst: false };
+    }
+    if (kind === 'star') {
+      this.starLeft = CONFIG.starAnswers;
+      return { kind, added: 0, burst: false };
+    }
+    if (kind === 'burst') {
+      const face = this.face;
+      for (const tile of face.tiles) {
+        if (tile && tile.lockUntil <= this.correct) {
+          tile.value = randomValue(face, this.rng);
+          tile.special = null;
+        }
+      }
+      if (face.op === 'add') face.target = Math.min(face.rules.targetMax, Math.max(face.rules.targetMin, 12));
+      ensureSolvable(face, this.correct, this.rng);
+      return { kind, added: 0, burst: true };
+    }
+    return { kind, added: 0, burst: false };
+  }
+
   choose(index) {
-    if(this.over||!Number.isInteger(index)||index<0||index>24||!usable(this.face.tiles[index],this.correct))return {type:'blocked'};
-    if(this.selected===index){this.selected=null;return {type:'deselect'};}
-    if(this.selected===null){if(this.hinted&&this.hinted[0]!==index)this.hinted=null;this.selected=index;return {type:'select',index};}
-    const first=this.selected,second=index,face=this.face,a=face.tiles[first].value,b=face.tiles[second].value;
-    this.selected=null;this.hinted=null;const result=answer(face.op,a,b),expression={a,b,op:face.op,target:face.target,result};
-    if(result!==face.target){
-      this.mistakes++;this.streak=0;this.over=this.mistakes>=MAX_MISTAKES;if(this.over)this.endReason='mistakes';
-      return {type:'wrong',indices:[first,second],expression,over:this.over};
+    const face = this.face;
+    if (this.over || !Number.isInteger(index) || index < 0 || index >= face.tiles.length || !usable(face.tiles[index], this.correct)) {
+      return { type: 'blocked' };
     }
-    // While the reactor warns, the next scored answer MUST use that tile.
-    // A mathematically valid unrelated pair is not a mistake, but it cannot
-    // consume a partner, reset the clock, or rotate away from the warning.
-    if(this.overload&&first!==this.overload.index&&second!==this.overload.index)
-      return {type:'need-hot',indices:[first,second],expression};
-    const cooled=Boolean(this.overload);
-    this.overload=null;this.idleElapsed=0;
-    this.correct++;this.streak++;this.longest=Math.max(this.longest,this.streak);this.remaining--;
-    const tier=Math.floor(this.streak/10);
-    const bonus=face.tiles[first].bonus||face.tiles[second].bonus;
-    const points=10*Math.min(5,1+tier)*(bonus?2:1);this.score+=points;this.best=Math.max(this.best,this.score);
-    // Newly consumed tiles stay locked through the NEXT THREE successful moves.
-    // Global correct-answer index allows frozen tiles to thaw even on another face.
-    for(const i of [first,second]){face.tiles[i].lockUntil=this.correct+LOCK_MOVES;face.tiles[i].bonus=false;}
-    const changes=[];
-    for(let f=0;f<4;f++) for(let i=0;i<25;i++){
-      const tile=this.faces[f].tiles[i];
-      if(tile&&tile.lockUntil>0&&tile.lockUntil<=this.correct){
-        tile.lockUntil=0;tile.value=randomValue(this.faces[f],this.rng);
-        if(f===this.faceIndex)changes.push(i);
+    if (this.selected === index) {
+      this.selected = null;
+      return { type: 'deselect' };
+    }
+    if (this.selected === null) {
+      if (this.hinted !== null && this.hinted !== index) this.hinted = null;
+      this.selected = index;
+      return { type: 'select', index };
+    }
+
+    const first = this.selected;
+    const second = index;
+    const a = face.tiles[first].value;
+    const b = face.tiles[second].value;
+    this.selected = null;
+    this.hinted = null;
+    const result = answer(face.op, a, b);
+    const expression = { a, b, op: face.op, target: face.target, result };
+
+    if (result !== face.target) {
+      if (orderedOp(face.op) && answer(face.op, b, a) === face.target) {
+        return { type: 'swap', indices: [first, second], expression };
       }
-    }
-    // Any orthogonally adjacent burnt tile is restored by a correct pair.
-    const recovered=[];
-    for(let i=0;i<25;i++){
-      const tile=face.tiles[i];if(!tile?.burned)continue;
-      if([first,second].some(j=>Math.abs(Math.floor(i/5)-Math.floor(j/5))+Math.abs(i%5-j%5)===1)){
-        tile.burned=false;tile.value=randomValue(face,this.rng);tile.lockUntil=0;recovered.push(i);
+      this.mistakes += 1;
+      this.streak = 0;
+      this.multiplier = 1;
+      this.noteMistakeAdapt();
+      if (!this.zen) {
+        this.timeLeft = Math.max(0, this.timeLeft - CONFIG.mistakePenalty);
+        if (this.timeLeft <= 0) {
+          this.over = true;
+          this.endReason = 'time';
+        }
       }
+      this.syncRules();
+      ensureSolvable(face, this.correct, this.rng);
+      const retreat = this.retreatIfLocked();
+      return {
+        type: 'wrong',
+        turn: retreat,
+        indices: [first, second],
+        expression,
+        penalty: this.zen ? 0 : CONFIG.mistakePenalty,
+        over: this.over
+      };
     }
-    let repair=[];
-    const free=face.tiles.flatMap((t,i)=>usable(t,this.correct)?[i]:[]);
-    if(dynamicTarget(face.op)){
-      face.target=targetFor(face.op,face.cap,this.rng,expression.target);
-      repair=ensureDynamicPairs(face,this.correct,this.rng);
-    }else if(!findSolution(face,this.correct,{nontrivial:true})&&free.length>=2) repair=plantPair(face,this.correct,this.rng,free);
-    ensureBonuses(face,this.correct,this.rng);
-    const event={type:'correct',indices:[first,second],expression,points,bonus,cooled,recovered,newTarget:face.target!==expression.target?face.target:null,milestone:this.streak%10===0?this.streak:0,changes:[...new Set([...changes,...repair,...recovered])],turn:null};
-    if(this.remaining===0)event.turn=this.rotate();
-    else if(!findSolution(face,this.correct))this.failReactor();
-    event.over=this.over;
+
+    const n = this.correct;
+    const combo = this.playSeconds - this.lastCorrectAt <= CONFIG.comboWindowSeconds;
+    this.correct += 1;
+    if (face.op === 'subtract') this.subtractCorrect += 1;
+    this.streak += 1;
+    this.longest = Math.max(this.longest, this.streak);
+    this.multiplier = streakMultiplier(this.streak);
+    this.remaining -= 1;
+    this.noteCleanAdapt();
+    if (this.sawtoothLeft > 0) this.sawtoothLeft -= 1;
+    this.noteUnlocks();
+    this.lastCorrectAt = this.playSeconds;
+
+    const special = face.tiles[first].special || face.tiles[second].special;
+    const star = this.starLeft > 0;
+    if (star) this.starLeft -= 1;
+    const points = pairScore(a, b, {
+      multiplier: this.multiplier,
+      combo,
+      special: Boolean(special),
+      star
+    });
+    this.score += points;
+    const record = this.score > this.startBest && this.score >= this.best;
+    this.best = Math.max(this.best, this.score);
+
+    let added = this.addTime(timeBonusSeconds(n));
+    const milestone = this.correct % CONFIG.milestoneEvery === 0 ? this.correct : 0;
+    if (milestone) {
+      added += this.addTime(CONFIG.milestoneSeconds);
+      this.sawtoothLeft = CONFIG.sawtoothEasyMoves;
+    }
+
+    const lockMoves = [this.chooseLockMoves(), this.chooseLockMoves()];
+    [first, second].forEach((tileIndex, i) => {
+      face.tiles[tileIndex].lockUntil = this.correct + lockMoves[i];
+      face.tiles[tileIndex].special = null;
+    });
+
+    const specialResult = this.applySpecial(special);
+    added += specialResult.added;
+
+    const grown = this.syncRules();
+    const reopened = this.reopenFace(this.faceIndex);
+    const bonusIndexSpawned = this.maybeSpawnBonus(reopened);
+    const newTarget = this.maybeChangeTarget(face);
+    const repair = ensureSolvable(face, this.correct, this.rng);
+
+    const event = {
+      type: 'correct',
+      indices: [first, second],
+      expression,
+      points,
+      combo,
+      special,
+      bonus: Boolean(special),
+      added,
+      shownAdded: Math.round(added),
+      milestone,
+      record,
+      newTarget,
+      lockMoves,
+      changes: [...new Set([...reopened, ...repair, ...grown])],
+      reopened,
+      grown,
+      bonusIndex: bonusIndexSpawned,
+      burst: specialResult.burst,
+      turn: null,
+      over: false,
+      size: this.boardSize
+    };
+
+    const retreat = this.retreatIfLocked();
+    if (retreat) event.turn = retreat;
+    else if (this.availableFaces > 1 && this.remaining <= 0) event.turn = this.rotate();
+    else if (this.availableFaces <= 1 && this.remaining <= 0) this.remaining = roundLength(this.rng, 0, this.correct);
+    else if (!findSolution(this.face, this.correct)) ensureSolvable(this.face, this.correct, this.rng);
+    event.over = this.over;
+    event.size = this.boardSize;
     return event;
   }
-  rotate(){
-    const previous=this.faceIndex;const count=this.availableFaces;
-    // First newly unlocked face immediately appears at the next natural turn.
-    const unlockedNew=count>(this.lastAvailable??2);
+
+  rotate() {
+    const previous = this.faceIndex;
+    this.noteUnlocks();
+    const count = Math.max(1, this.availableFaces);
     let next;
-    if(unlockedNew)next=count-1;
-    else next=(previous+1)%count;
-    this.lastAvailable=count;
-    this.faceIndex=next;this.round++;this.remaining=roundLength(this.rng,next,this.correct);
-    const face=this.face;
-    // Refresh the cap between visits. For increasing cap, update the board
-    // and guarantee solutions while preserving any still-locked tiles.
-    if(face.cap!==this.cap){
-      face.cap=this.cap;face.target=targetFor(face.op,face.cap,this.rng,dynamicTarget(face.op)?face.target:null);
-      const free=face.tiles.flatMap((t,i)=>usable(t,this.correct)?[i]:[]);
-      for(const i of free)face.tiles[i].value=randomValue(face,this.rng);
-      const slots=shuffle(free,this.rng);
-      if(!dynamicTarget(face.op))for(let i=0;i+1<Math.min(10,slots.length);i+=2)plantPair(face,this.correct,this.rng,slots.slice(i,i+2));
+    let newOperation = false;
+    if (this.pendingUnlock !== null && this.pendingUnlock < count) {
+      next = this.pendingUnlock;
+      newOperation = true;
+      this.pendingUnlock = null;
+    } else {
+      next = nextUnlockedFace(previous, count);
     }
-    if(dynamicTarget(face.op))ensureDynamicPairs(face,this.correct,this.rng);
-    else if(!findSolution(face,this.correct,{nontrivial:true})){
-      const free=face.tiles.flatMap((t,i)=>usable(t,this.correct)?[i]:[]);
-      if(free.length>=2)plantPair(face,this.correct,this.rng,free);
+    this.lastAvailable = count;
+    this.faceIndex = next;
+    this.round += 1;
+    this.remaining = roundLength(this.rng, next, this.correct);
+    this.syncRules();
+    const reopened = this.reopenFace(next);
+    const bonusIndexSpawned = this.maybeSpawnBonus(reopened);
+    const face = this.face;
+    face.target = targetFor(face, this.rng, face.target);
+    face.targetIn = dynamicEvery(face.op) ?? int(this.rng, CONFIG.addSubTargetEveryMin, CONFIG.addSubTargetEveryMax);
+    const repair = ensureSolvable(face, this.correct, this.rng);
+    return {
+      from: previous,
+      to: next,
+      newOperation,
+      reopened,
+      bonusIndex: bonusIndexSpawned,
+      changes: [...new Set([...reopened, ...repair])],
+      steps: count <= 1 ? 0 : ((next - previous + 4) % 4 || 4)
+    };
+  }
+
+  repair() {
+    return ensureSolvable(this.face, this.correct, this.rng);
+  }
+
+  hint() {
+    if (this.over || this.hints <= 0 || this.hinted !== null) return { type: 'blocked' };
+    const pair = findSolution(this.face, this.correct, { bonus: true }) || findSolution(this.face, this.correct);
+    if (!pair) return { type: 'blocked' };
+    this.hints -= 1;
+    this.selected = null;
+    this.hinted = pair[0];
+    return { type: 'hint', index: pair[0], remaining: this.hints };
+  }
+
+  tick(seconds, { paused = false } = {}) {
+    if (this.over || paused || !Number.isFinite(seconds) || seconds <= 0) return null;
+    this.playSeconds += seconds;
+    this.noteLateCap();
+    if (this.zen) return null;
+    if (this.freezeLeft > 0) {
+      this.freezeLeft = Math.max(0, this.freezeLeft - seconds);
+      return this.freezeLeft === 0 ? { type: 'thaw' } : { type: 'frozen' };
     }
-    if(!findSolution(face,this.correct))this.failReactor();
-    ensureBonuses(face,this.correct,this.rng);
-    return {from:previous,to:next,newOperation:unlockedNew};
-  }
-  hint(){
-    if(this.over||this.hints<=0||this.hinted)return {type:'blocked'};
-    // Prefer a bonus-scoring, nontrivial solution; preserve the required operand order.
-    const required=this.overload?.index??null;
-    const pair=findSolution(this.face,this.correct,{nontrivial:true,bonus:true,required})||findSolution(this.face,this.correct,{nontrivial:true,required})||findSolution(this.face,this.correct,{required});
-    if(!pair)return {type:'blocked'};
-    this.hints--;this.selected=null;this.hinted=pair;
-    return {type:'hint',indices:[...pair],remaining:this.hints};
-  }
-  reshuffle(){
-    if(this.over||this.overload)return {type:'blocked'};
-    const face=this.face,free=face.tiles.flatMap((t,i)=>usable(t,this.correct)?[i]:[]);
-    const original=free.map(i=>({value:face.tiles[i].value,bonus:face.tiles[i].bonus}));
-    const next=shuffle([...original],this.rng);
-    // Even a deterministic/randomly identical shuffle should move distinct values.
-    if(next.every((item,i)=>item.value===original[i].value)){
-      const j=next.findIndex(item=>item.value!==next[0]?.value);
-      if(j>0)[next[0],next[j]]=[next[j],next[0]];
+    this.timeLeft = Math.max(0, this.timeLeft - seconds);
+    if (this.timeLeft <= 0) {
+      this.over = true;
+      this.endReason = 'time';
+      this.selected = null;
+      this.hinted = null;
+      return { type: 'timeout', over: true };
     }
-    free.forEach((i,k)=>Object.assign(face.tiles[i],next[k]));
-    this.selected=null;this.hinted=null;this.idleElapsed=0;
-    return {type:'shuffle',indices:free};
-  }
-  failReactor(){this.over=true;this.endReason='reactor';this.selected=null;this.hinted=null;this.overload=null;}
-  startOverload(){
-    // Warning selection happens AFTER the existing idle shuffle. Draw only
-    // from numbers which actually participate in an ordered legal equation.
-    const shuffleEvent=this.reshuffle();
-    if(shuffleEvent.type==='blocked')return null;
-    const face=this.face;
-    const candidates=face.tiles.flatMap((t,i)=>usable(t,this.correct)&&findSolution(face,this.correct,{nontrivial:true,required:i})?[i]:[]);
-    const fallback=findSolution(face,this.correct);
-    if(!candidates.length&&!fallback){this.failReactor();return {type:'reactor-end'};}
-    const index=pick(this.rng,candidates.length?candidates:fallback);
-    this.overload={index,remaining:OVERLOAD_SECONDS};
-    return {type:'overload',index,indices:shuffleEvent.indices};
-  }
-  burnOut(){
-    const index=this.overload.index,tile=this.face.tiles[index];
-    tile.burned=true;tile.bonus=false;tile.lockUntil=0;
-    this.overload=null;this.selected=null;this.hinted=null;this.idleElapsed=0;
-    if(!findSolution(this.face,this.correct))this.failReactor();
-    else ensureBonuses(this.face,this.correct,this.rng);
-    return {type:'burnout',index,over:this.over};
-  }
-  advanceIdle(seconds,{paused=false}={}){
-    if(this.over||paused||!Number.isFinite(seconds)||seconds<=0)return null;
-    if(this.overload){
-      this.overload.remaining=Math.max(0,this.overload.remaining-seconds);
-      return this.overload.remaining<=0?this.burnOut():null;
+    if (!this.warned && this.timeLeft <= CONFIG.warnAtSeconds) {
+      this.warned = true;
+      return { type: 'warn' };
     }
-    this.idleElapsed+=seconds;
-    return this.idleElapsed>=IDLE_SHUFFLE_SECONDS?this.startOverload():null;
+    return null;
   }
-  cancel(){this.selected=null;this.hinted=null;}
+
+  cancel() {
+    this.selected = null;
+    this.hinted = null;
+  }
 }

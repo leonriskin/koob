@@ -2,63 +2,178 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#080d18">
-  <meta name="description" content="Koob — an endless arithmetic puzzle across the rotating faces of a sci-fi cube.">
-  <title>KOOB v0.3.2 — Arithmetic in orbit</title>
-  <link rel="stylesheet" href="./src/style.css?v=0.3.2">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+  <meta name="theme-color" content="#f4efe6">
+  <meta name="description" content="Koob — a calm arithmetic puzzle on a rotating cube. Add, subtract, multiply, and divide to beat your best.">
+  <title>KOOB v0.6.3</title>
+  <link rel="stylesheet" href="./src/style.css?v=0.6.3">
+  <script>
+    (function () {
+      var vv = window.visualViewport;
+      var w = Math.round((vv && vv.width) || window.innerWidth || 390);
+      var h = Math.round((vv && vv.height) || window.innerHeight || 844);
+      var stageW = Math.max(160, w - 8);
+      var stageH = Math.max(160, h - 128);
+      var cube = Math.max(160, Math.floor(Math.min(stageW * 0.86, stageH * 0.92, 520)));
+      document.documentElement.style.setProperty('--cube-size', cube + 'px');
+      document.documentElement.classList.add('cube-sized');
+    })();
+  </script>
 </head>
-<body>
-  <canvas id="space" aria-hidden="true"></canvas>
+<body class="intro-spin">
   <main class="shell">
-    <header class="mast">
-      <div class="brand"><span class="brand-mark" aria-hidden="true">◇</span><h1>KOOB<span>.</span></h1></div>
-      <div class="mast-actions"><button id="hint" class="hint-button" type="button"><span>✦ Hint</span><b id="hint-count">2</b></button><button id="restart" class="quiet-button" type="button" title="Start a new run">↻ <span>Restart</span></button></div>
+    <header class="hud">
+      <button id="menu-button" class="menu-button" type="button" aria-label="Menu" aria-expanded="false" aria-controls="menu">
+        <span></span><span></span><span></span>
+      </button>
+      <div class="stat">
+        <span>Score</span>
+        <strong id="score">0</strong>
+      </div>
+      <div class="stat best">
+        <span>Best</span>
+        <strong id="best">0</strong>
+      </div>
     </header>
-    <section class="hud" aria-label="Run statistics">
-      <div class="stat"><span>SCORE</span><strong id="score">0000</strong></div>
-      <div class="stat"><span>BEST</span><strong id="best">0000</strong></div>
-      <div class="stat streak-stat"><span>STREAK</span><strong id="streak">0</strong><small id="multiplier">×1</small></div>
-      <div class="stat lives-stat"><span>INTEGRITY</span><div class="lives" id="lives" aria-label="Three mistakes remaining"><i></i><i></i><i></i></div></div>
+
+    <section class="timer-block" aria-label="Time remaining">
+      <div class="timer-row">
+        <strong id="timer">2:00</strong>
+        <span id="time-delta" class="time-delta" aria-live="polite"></span>
+      </div>
+      <div class="timer-track" aria-hidden="true"><i id="timer-fill"></i></div>
     </section>
+
+    <p id="goal-banner" class="goal-banner" aria-live="polite">Make <b id="goal-banner-n">10</b> with <b id="goal-banner-op">+</b></p>
+
+    <div class="play">
     <section class="arena" aria-label="Rotating arithmetic cube">
-      <div class="operation-bar">
-        <div class="operation"><span id="operation-sign">+</span><div><h2 id="operation-title">Addition</h2><p id="operation-caption">Find two numbers that add to the target.</p></div></div>
-        <div class="phase"><span id="phase-label">Next rotation</span><div class="phase-dots" id="phase-dots"></div></div>
-      </div>
-      <div id="reactor-status" class="reactor-status"><span id="reactor-message" role="status">REACTOR STABLE</span><strong id="reactor-time"></strong></div>
       <div class="stage" id="stage">
-        <div class="orbit orbit-outer"></div><div class="orbit orbit-inner"></div>
-        <div class="cube-shadow"></div>
-        <div class="perspective"><div class="tilt"><div id="cube" class="cube">
-          <div class="face face-add" data-face="0"></div>
-          <div class="face face-subtract" data-face="1"></div>
-          <div class="face face-multiply" data-face="2"></div>
-          <div class="face face-divide" data-face="3"></div>
-          <div class="face face-top" aria-hidden="true"><div class="top-emblem">◇</div></div>
-          <div class="face face-bottom" aria-hidden="true"></div>
-        </div></div></div>
+        <canvas id="gl" aria-hidden="true"></canvas>
+        <div class="perspective" id="perspective">
+          <div class="tilt" id="tilt">
+            <div id="cube" class="cube">
+              <div class="face face-add" data-face="0"></div>
+              <div class="face face-subtract" data-face="1"></div>
+              <div class="face face-multiply" data-face="2"></div>
+              <div class="face face-divide" data-face="3"></div>
+              <div class="face face-top" aria-hidden="true"></div>
+              <div class="face face-bottom" aria-hidden="true"></div>
+            </div>
+          </div>
+        </div>
         <canvas id="effects" aria-hidden="true"></canvas>
-        <div id="celebration" class="celebration" aria-hidden="true"><span></span><strong></strong></div>
+        <div id="op-flash" class="op-flash" hidden>
+          <b id="op-flash-sign">+</b>
+          <span id="op-flash-word">Add</span>
+        </div>
+        <div id="celebration" class="celebration" hidden>
+          <span id="celebration-kicker">10 correct</span>
+          <strong id="celebration-mult">×2</strong>
+        </div>
       </div>
-      <div class="readout" id="readout" aria-live="polite"><span id="expression">?</span><span id="feedback">Select two tiles</span></div>
-      <div class="face-map" id="face-map" aria-label="Cube operation progression"></div>
     </section>
-    <footer><span><b>3</b> moves to recharge used tiles</span><span>3 mistakes · 20s until overload</span><button id="help" class="text-button" type="button">How to play</button></footer>
+    <p class="equation" id="equation" aria-live="polite"></p>
+    <button id="hint" class="hint-button" type="button">Hint <b id="hint-count">2</b></button>
+    </div>
   </main>
+
+  <div id="menu" class="menu-sheet" hidden>
+    <button class="menu-backdrop" id="menu-backdrop" type="button" aria-label="Close menu"></button>
+    <div class="menu-panel" role="dialog" aria-label="Menu">
+      <div class="mode-row" role="group" aria-label="Play mode">
+        <button id="mode-timed" class="mode-button" type="button" aria-pressed="true">Timed</button>
+        <button id="mode-zen" class="mode-button" type="button" aria-pressed="false">Zen</button>
+        <button id="mode-daily" class="mode-button" type="button" aria-pressed="false">Daily</button>
+      </div>
+      <button id="new-game" class="menu-action" type="button">New game</button>
+      <button id="help" class="menu-action" type="button">How to play</button>
+      <button id="sound-toggle" class="menu-action" type="button" aria-pressed="true">Sound on</button>
+      <button id="music-toggle" class="menu-action" type="button" aria-pressed="true">Music on</button>
+      <button id="haptic-toggle" class="menu-action" type="button" aria-pressed="true">Vibration on</button>
+    </div>
+  </div>
+
+  <label id="haptic-switch" class="haptic-switch" aria-hidden="true"><input type="checkbox" switch tabindex="-1"></label>
+  <div id="board-cover" class="board-cover" hidden></div>
+  <div id="coach" class="coach" hidden>
+    <p id="coach-caption">Tap the two glowing tiles.</p>
+  </div>
+  <svg id="coach-hand" class="coach-hand" viewBox="0 0 64 64" hidden aria-hidden="true"><path d="M28 8c0-3 4-3 4 0v18l3-8c1-3 5-2 4 1l-2 9 4-6c2-3 5-1 4 2l-4 10c-2 6-6 10-12 10h-4c-6 0-10-4-11-9l-3-10c-1-3 3-5 5-2l3 5V18c0-3 4-3 4 0v10" fill="#f3d2b3" stroke="#8a5a3a" stroke-width="2" stroke-linejoin="round"/></svg>
+
+  <dialog id="intro" class="dialog intro-dialog">
+    <div class="slide" data-slide="0">
+      <div class="cartoon cartoon-pair" aria-hidden="true">
+        <div class="mini-face">
+          <span class="mini-tile tap-a">7</span>
+          <span class="mini-target"><b>+</b><strong>12</strong></span>
+          <span class="mini-tile tap-b">5</span>
+        </div>
+        <span class="mini-bonus">+ time</span>
+        <svg class="hand" viewBox="0 0 64 64"><path d="M28 8c0-3 4-3 4 0v18l3-8c1-3 5-2 4 1l-2 9 4-6c2-3 5-1 4 2l-4 10c-2 6-6 10-12 10h-4c-6 0-10-4-11-9l-3-10c-1-3 3-5 5-2l3 5V18c0-3 4-3 4 0v10" fill="#f3d2b3" stroke="#8a5a3a" stroke-width="2" stroke-linejoin="round"/></svg>
+      </div>
+      <p class="slide-copy">Tap two tiles that make the number in the middle.</p>
+    </div>
+    <div class="slide" data-slide="1" hidden>
+      <div class="cartoon cartoon-lock" aria-hidden="true">
+        <div class="mini-face wide">
+          <span class="mini-tile used">8</span>
+          <span class="mini-tile wrong">4</span>
+          <span class="mini-tile fresh">9</span>
+        </div>
+        <span class="mini-penalty">−4 s</span>
+        <svg class="hand" viewBox="0 0 64 64"><path d="M28 8c0-3 4-3 4 0v18l3-8c1-3 5-2 4 1l-2 9 4-6c2-3 5-1 4 2l-4 10c-2 6-6 10-12 10h-4c-6 0-10-4-11-9l-3-10c-1-3 3-5 5-2l3 5V18c0-3 4-3 4 0v10" fill="#f3d2b3" stroke="#8a5a3a" stroke-width="2" stroke-linejoin="round"/></svg>
+      </div>
+      <p class="slide-copy">Used tiles rest, then come back. A wrong pair costs a few seconds.</p>
+    </div>
+    <div class="slide" data-slide="2" hidden>
+      <div class="cartoon cartoon-turn" aria-hidden="true">
+        <div class="mini-cube">
+          <span class="mini-side add">+</span>
+          <span class="mini-side sub">−</span>
+          <span class="mini-side mul">×</span>
+          <span class="mini-side div">÷</span>
+        </div>
+        <div class="mini-timer"><i></i></div>
+        <span class="mini-best">Best</span>
+        <svg class="hand" viewBox="0 0 64 64"><path d="M28 8c0-3 4-3 4 0v18l3-8c1-3 5-2 4 1l-2 9 4-6c2-3 5-1 4 2l-4 10c-2 6-6 10-12 10h-4c-6 0-10-4-11-9l-3-10c-1-3 3-5 5-2l3 5V18c0-3 4-3 4 0v10" fill="#f3d2b3" stroke="#8a5a3a" stroke-width="2" stroke-linejoin="round"/></svg>
+      </div>
+      <p class="slide-copy">A finished face turns the cube to a new color. Beat your best.</p>
+    </div>
+    <div class="dots" id="intro-dots" aria-hidden="true"><i class="on"></i><i></i><i></i></div>
+    <button class="primary" id="intro-next" type="button">Next</button>
+    <button class="skip-button" id="skip-intro" type="button">Skip</button>
+  </dialog>
+
   <dialog id="rules" class="dialog">
-    <h2>Find the pair</h2>
-    <p>Tap two available numbers to match the center target. Subtraction and division follow the order in which you choose the tiles.</p>
-    <p>Correct pairs freeze for three more successful moves, then refresh. The cube turns after a few correct answers. Multiplication and division unlock as you progress. On those faces the target changes after every correct answer; look for different pairs, including 1 × target and target ÷ 1.</p>
-    <p>Gold ×2 tiles double the points for a correct pair. Two free hints per run reveal a valid pair in the correct order. Every 10 consecutive correct answers increases the streak multiplier up to ×5. Three wrong answers end your run. After 20 seconds without a correct answer, available numbers reshuffle and one tile overheats. Use that orange number in your next correct equation within 10 seconds; a valid partner is always available. Unrelated correct pairs do not score or cost a mistake. If the warning expires, that tile goes offline. Solve a correct equation using a neighbor to restore it. If no valid equations remain, the reactor shuts down.</p>
+    <h2>How to play</h2>
+    <p>Tap two numbers that make the center target. Subtraction and division use the order you tap. If the pair is right but reversed, swap the order — that is not a mistake.</p>
+    <p>Timed mode starts with a clock. Correct answers add time. A mistake costs a few seconds. At 0 the run ends. Zen mode has no clock. Daily gives everyone the same cube for the date. Bigger pairs, combos, and special tiles score more. Every 10 correct answers raises the streak multiplier, up to ×5.</p>
+    <p>The cube starts as a 5×5 face and grows a ring as you go. Early numbers stay at 99 or less. Used tiles turn grey and show how many moves until they return. Rare special tiles add time, freeze the clock, double points, or refresh the face. Opening Help hides the board and pauses the clock.</p>
+    <button class="quiet-button" id="show-intro" type="button">Watch the slides</button>
+    <button class="quiet-button" id="replay-tips" type="button">Replay tips</button>
     <button class="primary" id="close-rules" type="button">Back to Koob</button>
   </dialog>
-  <dialog id="end" class="dialog end-dialog">
-    <h2>Run complete</h2><p id="end-note"></p>
-    <div class="end-score"><span>FINAL SCORE</span><strong id="end-score">0</strong></div>
-    <div class="end-details"><div>Correct <b id="end-correct">0</b></div><div>Longest streak <b id="end-streak">0</b></div></div>
-    <button class="primary" id="again" type="button">Try again</button>
+
+  <dialog id="tip" class="dialog tip-dialog">
+    <div class="tip-art" id="tip-art" aria-hidden="true"></div>
+    <h2 id="tip-title">New tile</h2>
+    <p id="tip-copy">A short explanation.</p>
+    <button class="primary" id="tip-ok" type="button">Got it</button>
   </dialog>
-  <script type="module" src="./src/main.js?v=0.3.2"></script>
+
+  <dialog id="end" class="dialog end-dialog">
+    <h2>Game over</h2>
+    <p class="end-label">Score</p>
+    <strong id="end-score">0</strong>
+    <p class="end-best">Best <b id="end-best">0</b></p>
+    <p class="end-stats">Best streak <b id="end-streak">0</b> · Bonuses <b id="end-bonus">0</b></p>
+    <p id="end-note" class="end-note"></p>
+    <button class="primary play-again" id="again" type="button">Play again</button>
+    <button class="skip-button" id="share" type="button">Share</button>
+  </dialog>
+  <div id="combo-pop" class="combo-pop" hidden></div>
+
+  <script type="module" src="./src/koob.js?v=0.6.3"></script>
 </body>
 </html>

@@ -1,6 +1,6 @@
 # KOOB
 
-An original endless arithmetic puzzle played across the four rotating sides of a metallic cube suspended in space. Inspired by the owner's own Buzzagon prototype. Version 0.3.2 — changing multiplication/division targets, multiple distinct solutions, and a compact portrait layout.
+A calm arithmetic puzzle on a rotating cube. Version 0.6.3 keeps the whole cube on screen in portrait and landscape, with side margins of about 6–8%. The header and target banner sit at the top, the cube is centered in the remaining space, and the equation plus Hint sit directly under the cube. A filled gold medallion shows the operation and the number to make. The first 15 addition targets stay at 16 or less, and subtraction starts the same way for its first 15 answers. Timed play starts at 2:00. Early numbers stay at 99 or less, multiplication and division targets stay at 50, and the board grows as a player gets stronger. The layout stays on one screen. The renderer draws only when the cube changes, so an idle phone stays cool.
 
 ## Run locally
 
@@ -15,38 +15,58 @@ npm run dev
 Open http://127.0.0.1:4174 in your browser.
 
 ```bash
-npm test       # deterministic rule/progression tests
-npm run build  # generates dist/ with a deployable static site
+npm test       # rule tests, plus a WebKit and Chromium phone matrix
+npm run build  # writes release/koob-html5 and release/koob-html5.zip
 ```
 
-The root is also directly compatible with a static web host such as GitHub Pages (enable Pages from the repository's main branch, root directory). The repository owner must enable hosting separately. For each release, update the package version and the version query strings on the stylesheet, entry module and its imported runtime modules. This prevents browsers from mixing cached assets from different releases.
+The root is also directly compatible with GitHub Pages (main branch, repository root). Use relative asset paths. For each release, update the package version and the `?v=` query strings on the stylesheet and modules.
 
 ## How to play
 
-- The front face has 24 number buttons surrounding a target at the center of its 5×5 grid. Tap two different tiles. Addition and multiplication are commutative; **subtraction and division use the selected order**. Division must be exact.
-- A correct answer awards points, freezes the chosen tiles through the next three successful moves, then refreshes them. Locked tiles cannot be selected and do not cost a mistake. A mistake resets the streak but leaves the board alone. The third mistake ends the run.
-- The cube starts on addition (target 16) and alternates with subtraction. A face stays for 4–7 correct answers, randomly chosen each visit; the first subtraction visit is five answers. After 20 seconds without a correct answer, unlocked numbers reshuffle and one usable number overheats for 10 seconds. The next scored correct equation must include this number; unrelated correct equations are rejected without a mistake. The warning always picks a number with a legal partner, including operand order for subtraction and division. Expiry burns the tile out; correct pairs restore orthogonally adjacent burned tiles. No available valid equation after burnout or a move ends the run. Frozen, burnt and target positions stay put during shuffles. The clock pauses during rotations, dialogs and hidden tabs.
-- Multiplication unlocks after 20 correct answers, division after 45; newly unlocked operations enter on the next turn. Each available face retains its own board, target, and independent tile values between visits.
-- The number range rises gradually from 16 up to 24 by one every ten correct answers. On the next visit to a face its cap and target update. On multiplication and division the target changes to a different value after every correct answer. The game seeds at least two distinct equations (including ×1 or ÷1), and a third when possible, while preserving frozen and burned tiles; with fewer than four usable tiles it guarantees a nontrivial pair instead when possible. Addition and subtraction use their existing target progression.
-- Award 10 base points per correct answer, increasing the multiplier at streaks of 10, 20, 30, and 40. The multiplier is capped at ×5; the streak count itself is uncapped. Personal best persists in local browser storage on the same device. A wrong answer never removes earned points.
-- Three gold bonus-number tiles per active face; using at least one on a correct pair doubles the earned points once. Bonus tiles replenish among available numbers.
-- Two free hints per run reveal a valid ordered pair (prefer a bonus pair). A hint does not solve for you or cost points/lives; it does not reset the reactor clock; while overheating, the hint necessarily includes the hot number.
-- The center target is consistently pink, all four faces have distinct metallic tints, and used tiles become recessed. Correct pairs send energy to the target with a segmented halo and points burst.
-- Responsive touch/mouse/keyboard input, safe-area-aware portrait layout with large near-front-facing tiles, no network or account requirement at runtime, reduced-motion support. A developer-only viewport check is at tests/mobile-preview.html.
+- The first stage is addition only, on a 5×5 face. The first 15 targets stay at 16 or less, then the cap rises by 1 after each correct answer. Subtraction joins at 15 correct answers. Its first 15 answers also keep tiles and targets at 16 or less, then that cap rises by 1. The cube then alternates only between plus and minus.
+- Multiplication unlocks after about 30 correct answers, and division much later. Time alone never unlocks them. Two mistakes in a row can lock multiplication and division again.
+- The board grows from 5×5 to 7×7. Phones never use a 9×9 face. If a 7×7 tile would be smaller than 44 px, the board stays 5×5. Early values stay at 99 or below; after a long run the cap can rise slowly toward 150.
+- Tap two tiles that make the center target. The gold medallion in the middle shows the operation and the number to make, and it pops when that number changes. Subtraction and division use tap order. The first tile stays pressed with a bright ring; the second press draws a short arc between the pair.
+- Timed mode uses one clock. Zen mode has no clock. Daily Cube uses one shared deal for the UTC date, with its own best score. Bigger pairs, combos, and special tiles score more. A solved pair bursts, then the slot becomes a dark empty socket with a small countdown. The tile rises again when it reopens. The game-over card can be shared.
+- Three short intro slides play automatically only for a new player, when this device has no saved score and no finished game. Skip starts immediately. After that, games start directly. The menu button at the top left holds New game, How to play, sound, music, vibration, and mode. Hint stays under the cube.
 
 ## Architecture
 
 | Path | Responsibility |
 | --- | --- |
-| `src/game.js` | Pure arithmetic, state, seeded random generation, freeze and refill, face rotation, scoring, progression. |
-| `src/main.js` | Browser input, accessible tiles, HUD, dialogs, persistence, animation orchestration. |
-| `src/style.css` | Responsive CSS 3D cube, metallic surfaces, face-specific lighting, selection, states. |
-| `src/effects.js` | Original procedural stars and bounded success particles; no external assets. |
-| `tests/game.test.mjs` | Rule invariants and 200 seeded endless runs (44,000 correct answers). |
-| `scripts/` | Dependency-free local HTTP server and static build. |
+| `src/config.js` | All tunable numbers, including kid stages and the timer. |
+| `src/game.js` | Pure arithmetic, timer, locks, board growth, scoring. |
+| `src/main.js` | Input, cube motion, HUD, intro slides, persistence. |
+| `src/cube3d.js` | Three.js cube, tile keys, raycast input, on-demand frames. |
+| `src/audio.js` | Click sounds, separate music loop, and haptic routing. |
+| `src/haptics.js` | `navigator.vibrate` and the iOS switch fallback. |
+| `src/koob.js` | Bundled browser build of the game and Three.js. |
+| `src/ads.js` | Interstitial providers, frequency caps, portal and native hooks. |
+| `src/style.css` | One-screen phone layout, CSS 3D cube, intro cartoons. |
+| `scripts/simulate.mjs` | Run-length simulation for the timer tune. |
 
-Keep gameplay changes independent from the visual layer. Tune progression in CONFIG, add tests whenever rules change, and keep solutions deterministic under an injected random generator. The default branch is the shared stable baseline; develop features on branches and submit pull requests.
+## Ads
 
-## First-playtest goals
+Interstitials play only between runs, after a loss. They are skipped during the first 3 minutes of a session and shown no more often than every 2 finished runs. The timer and audio pause while an ad is on screen.
 
-Validate arithmetic readability at phone size, satisfying correct-answer and streak feedback, visible face rotation, and whether early randomness and three frozen moves create meaningful choices. Automated tests verify logic, not human enjoyment. A real desktop and phone browser playtest is still needed.
+The game picks one provider:
+
+1. Native bridge, when `window.KoobNative.showInterstitial` exists, or when a WebView host is present (`ReactNativeWebView` or `webkit.messageHandlers.koob`).
+2. CrazyGames SDK v3, only when `window.CrazyGames.SDK` is already on the page. The game does not download the SDK itself.
+3. No-op everywhere else.
+
+### Native wrapper (Capacitor or Expo WebView)
+
+No native code ships in this repo. The wrapper should:
+
+- Expose `window.KoobNative.showInterstitial(request)` and return a Promise that resolves when the ad closes, or reject when it cannot be shown.
+- Also accept `postMessage` JSON from the page: `{ "source": "koob", "type": "showInterstitial", "childDirected": true, "underAgeOfConsent": true, "nonPersonalized": true, "maxAdContentRating": "G" }`.
+- Tell the page what happened by calling `window.koobOnNativeAd(...)` or posting a message `{ "source": "koob-native", "type": "interstitialStarted" | "interstitialFinished" | "interstitialError" }`.
+- Load AdMob interstitials only. Before the first request, set child-directed treatment, tag for users under the age of consent, non-personalized ads, and a maximum ad content rating of G. The audience is children 8+, so COPPA and Google Play Families rules apply. Do not request personalized ads, and do not send an advertising ID.
+- Keep the WebView from navigating away. Pause is handled by the game when the ad starts.
+
+`npm run build` produces a folder with `index.html` at the root, relative paths only, and no CDN requests. That folder is the HTML5 upload for portals and the asset bundle for the later native wrapper.
+
+## License
+
+No license has been selected yet. All rights reserved by the repository owner.
