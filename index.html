@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
   <meta name="theme-color" content="#f4efe6">
   <meta name="description" content="Koob — a calm arithmetic puzzle on a rotating cube. Add, subtract, multiply, and divide to beat your best.">
-  <title>KOOB v0.6.2</title>
-  <link rel="stylesheet" href="./src/style.css?v=0.6.2">
+  <title>KOOB v0.6.3</title>
+  <link rel="stylesheet" href="./src/style.css?v=0.6.3">
   <script>
     (function () {
       var vv = window.visualViewport;
@@ -14,7 +14,7 @@
       var h = Math.round((vv && vv.height) || window.innerHeight || 844);
       var stageW = Math.max(160, w - 8);
       var stageH = Math.max(160, h - 128);
-      var cube = Math.max(160, Math.floor(Math.min(stageW * 0.995, stageH * 0.99, 560)));
+      var cube = Math.max(160, Math.floor(Math.min(stageW * 0.86, stageH * 0.92, 520)));
       document.documentElement.style.setProperty('--cube-size', cube + 'px');
       document.documentElement.classList.add('cube-sized');
     })();
@@ -44,9 +44,11 @@
       <div class="timer-track" aria-hidden="true"><i id="timer-fill"></i></div>
     </section>
 
+    <p id="goal-banner" class="goal-banner" aria-live="polite">Make <b id="goal-banner-n">10</b> with <b id="goal-banner-op">+</b></p>
+
+    <div class="play">
     <section class="arena" aria-label="Rotating arithmetic cube">
       <div class="stage" id="stage">
-        <div class="cube-shadow" id="cube-shadow"></div>
         <canvas id="gl" aria-hidden="true"></canvas>
         <div class="perspective" id="perspective">
           <div class="tilt" id="tilt">
@@ -70,9 +72,10 @@
           <strong id="celebration-mult">×2</strong>
         </div>
       </div>
-      <p class="equation" id="equation" aria-live="polite"></p>
-      <button id="hint" class="hint-button" type="button">Hint <b id="hint-count">2</b></button>
     </section>
+    <p class="equation" id="equation" aria-live="polite"></p>
+    <button id="hint" class="hint-button" type="button">Hint <b id="hint-count">2</b></button>
+    </div>
   </main>
 
   <div id="menu" class="menu-sheet" hidden>
@@ -171,6 +174,6 @@
   </dialog>
   <div id="combo-pop" class="combo-pop" hidden></div>
 
-  <script type="module" src="./src/koob.js?v=0.6.2"></script>
+  <script type="module" src="./src/koob.js?v=0.6.3"></script>
 </body>
 </html>

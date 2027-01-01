@@ -12,14 +12,12 @@ import {
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
-  PCFSoftShadowMap,
   PerspectiveCamera,
   PlaneGeometry,
   PMREMGenerator,
   Raycaster,
   RingGeometry,
   Scene,
-  ShadowMaterial,
   SRGBColorSpace,
   Vector2,
   Vector3,
@@ -117,8 +115,7 @@ export function createCubeView(canvas, options = {}) {
   renderer.outputColorSpace = SRGBColorSpace;
   renderer.toneMapping = ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.12;
-  renderer.shadowMap.enabled = !quiet && !reduced;
-  renderer.shadowMap.type = PCFSoftShadowMap;
+  renderer.shadowMap.enabled = false;
   renderer.setClearColor(0x000000, 0);
 
   const scene = new Scene();
@@ -129,16 +126,7 @@ export function createCubeView(canvas, options = {}) {
   const hemi = new HemisphereLight(0xfff6ea, 0x6d7c90, 0.82);
   const key = new DirectionalLight(0xfff1dc, 1.85);
   key.position.set(2.8, 4.1, 2.6);
-  key.castShadow = renderer.shadowMap.enabled;
-  key.shadow.mapSize.set(quiet ? 512 : 1024, quiet ? 512 : 1024);
-  key.shadow.camera.near = 0.5;
-  key.shadow.camera.far = 12;
-  key.shadow.camera.left = -2.2;
-  key.shadow.camera.right = 2.2;
-  key.shadow.camera.top = 2.2;
-  key.shadow.camera.bottom = -2.2;
-  key.shadow.bias = -0.0008;
-  key.shadow.radius = 4;
+  key.castShadow = false;
   const fill = new DirectionalLight(0xd7e4ff, 0.28);
   fill.position.set(-2.8, 0.8, 1.6);
   const rim = new DirectionalLight(0xfff7ea, 0.95);
@@ -150,8 +138,9 @@ export function createCubeView(canvas, options = {}) {
   scene.environment = env;
   pmrem.dispose();
 
-  const REST_PITCH = -0.11;
-  const REST_YAW = 0.10;
+  const REST_PITCH = -0.20;
+  const REST_YAW = 0.16;
+  const FIT_MARGIN = 0.055;
   const root = new Group();
   root.rotation.x = REST_PITCH;
   root.rotation.y = REST_YAW;
@@ -167,16 +156,16 @@ export function createCubeView(canvas, options = {}) {
     envMapIntensity: 0.62
   });
   const body = new Mesh(cubeGeo, cubeMat);
-  body.castShadow = renderer.shadowMap.enabled;
-  body.receiveShadow = true;
+  body.castShadow = false;
+  body.receiveShadow = false;
   root.add(body);
 
   const tileGeo = new RoundedBoxGeometry(1, 1, 0.28, 2, 0.16);
-  const gemGeo = new CylinderGeometry(0.46, 0.46, 0.20, 28);
+  const gemGeo = new CylinderGeometry(0.50, 0.50, 0.24, 32);
   gemGeo.rotateX(Math.PI / 2);
   const labelGeo = new PlaneGeometry(1, 1);
   const ringGeo = new RingGeometry(0.50, 0.60, 28);
-  const goalRingGeo = new RingGeometry(0.48, 0.56, 36);
+  const goalRingGeo = new RingGeometry(0.52, 0.62, 36);
 
   const faces = [];
   for (let f = 0; f < 4; f++) {
@@ -185,30 +174,6 @@ export function createCubeView(canvas, options = {}) {
     root.add(group);
     faces.push({ group, tiles: [], size: 0 });
   }
-
-  const ground = new Mesh(
-    new PlaneGeometry(8, 8),
-    new ShadowMaterial({ opacity: 0.22 })
-  );
-  ground.rotation.x = -Math.PI / 2;
-  ground.position.y = -1.22;
-  ground.receiveShadow = true;
-  scene.add(ground);
-
-  const blob = new Mesh(
-    new PlaneGeometry(2.4, 1.1),
-    new MeshStandardMaterial({
-      color: 0x8a7a64,
-      transparent: true,
-      opacity: 0.18,
-      roughness: 1,
-      depthWrite: false
-    })
-  );
-  blob.rotation.x = -Math.PI / 2;
-  blob.position.y = -1.20;
-  blob.scale.set(1.15, 1.2, 1);
-  scene.add(blob);
 
   const raycaster = new Raycaster();
   const pointer = new Vector2();
@@ -231,6 +196,7 @@ export function createCubeView(canvas, options = {}) {
   let viewW = 1;
   let viewH = 1;
   let cubePx = 280;
+  let stageObserver = null;
 
   function textureFor(keyName, draw) {
     const hit = textures.get(keyName);
@@ -270,14 +236,18 @@ export function createCubeView(canvas, options = {}) {
     const keyName = 'goal|' + face + '|' + target + '|' + op + '|' + ink;
     return textureFor(keyName, (ctx, size) => {
       ctx.clearRect(0, 0, size, size);
-      ctx.fillStyle = ink;
+      ctx.fillStyle = '#fffdf6';
+      ctx.strokeStyle = '#7a4a08';
+      ctx.lineWidth = 10;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.font = '800 58px "Avenir Next", "Segoe UI", sans-serif';
-      ctx.fillText(op, size / 2, size * 0.28);
-          const big = String(target).length > 2 ? 124 : 156;
+      ctx.font = '800 104px "Avenir Next", "Segoe UI", sans-serif';
+      ctx.strokeText(op, size / 2, size * 0.26);
+      ctx.fillText(op, size / 2, size * 0.26);
+      const big = String(target).length > 2 ? 118 : 148;
       ctx.font = '800 ' + big + 'px "Avenir Next", "Segoe UI", sans-serif';
-      ctx.fillText(String(target), size / 2, size * 0.62);
+      ctx.strokeText(String(target), size / 2, size * 0.64);
+      ctx.fillText(String(target), size / 2, size * 0.64);
     });
   }
 
@@ -289,7 +259,7 @@ export function createCubeView(canvas, options = {}) {
       envMapIntensity: 0.22
     });
     const mesh = new Mesh(tileGeo, mat);
-    mesh.castShadow = renderer.shadowMap.enabled;
+    mesh.castShadow = false;
     const label = new Mesh(labelGeo, new MeshStandardMaterial({
       map: labelTexture(faceIndex, '', INK[faceIndex]),
       transparent: true,
@@ -334,33 +304,32 @@ export function createCubeView(canvas, options = {}) {
 
   function makeMedallion(faceIndex) {
     const mat = new MeshStandardMaterial({
-      color: new Color('#fff6d8'),
-      roughness: 0.18,
-      metalness: 0.22,
-      envMapIntensity: 0.85,
-      emissive: new Color(FACE_COLOR[faceIndex]),
-      emissiveIntensity: 0.18
+      color: new Color('#d4890c'),
+      roughness: 0.32,
+      metalness: 0.04,
+      envMapIntensity: 0.22,
+      emissive: new Color('#b56e08'),
+      emissiveIntensity: 0.12
     });
     const mesh = new Mesh(gemGeo, mat);
-    mesh.castShadow = renderer.shadowMap.enabled;
-    const label = new Mesh(labelGeo, new MeshStandardMaterial({
-      map: goalTexture(faceIndex, '', ['+', '−', '×', '÷'][faceIndex], INK[faceIndex]),
+    mesh.castShadow = false;
+    const label = new Mesh(labelGeo, new MeshBasicMaterial({
+      map: goalTexture(faceIndex, '', ['+', '−', '×', '÷'][faceIndex], '#fffdf6'),
       transparent: true,
-      roughness: 0.45,
-      metalness: 0,
-      depthWrite: false
+      depthWrite: false,
+      toneMapped: false
     }));
-    label.position.z = 0.12;
+    label.position.z = 0.16;
     label.scale.setScalar(1.08);
     label.raycast = () => {};
     const ring = new Mesh(goalRingGeo, new MeshBasicMaterial({
-      color: FACE_COLOR[faceIndex],
+      color: '#ffe08a',
       transparent: true,
       opacity: 0.95,
       side: DoubleSide,
       depthWrite: false
     }));
-    ring.position.z = 0.13;
+    ring.position.z = 0.17;
     ring.raycast = () => {};
     mesh.add(label, ring);
     mesh.raycast = () => {};
@@ -444,7 +413,7 @@ export function createCubeView(canvas, options = {}) {
         let text = '';
         let sub = '';
         if (isCenter) {
-          color = '#fff4cc';
+          color = '#d4890c';
           text = String(data.target);
           sub = ['+', '−', '×', '÷'][f];
         } else if (locked) {
@@ -478,16 +447,17 @@ export function createCubeView(canvas, options = {}) {
           }
           tile.userData.goalValue = nextGoal;
           tile.userData.goalOp = op;
-          const map = goalTexture(f, nextGoal, op, INK[f]);
+          const map = goalTexture(f, nextGoal, op, '#fffdf6');
           if (tile.userData.label.material.map !== map) {
             tile.userData.label.material.map = map;
             tile.userData.label.material.needsUpdate = true;
           }
-          tile.userData.label.scale.setScalar(1.08);
-          tile.material.emissive.set(FACE_COLOR[f]);
-          tile.material.emissiveIntensity = 0.22;
+          tile.userData.label.scale.setScalar(1.12);
+          tile.material.color.set('#d4890c');
+          tile.material.emissive.set('#b56e08');
+          tile.material.emissiveIntensity = 0.12;
           tile.userData.ring.material.opacity = 0.95;
-          tile.userData.ring.material.color.set(FACE_COLOR[f]);
+          tile.userData.ring.material.color.set('#ffe08a');
         } else {
           setLabel(tile, f, locked ? sub : text, ink, '');
           tile.userData.label.scale.setScalar(selected && !locked ? 1.16 : locked ? 0.78 : 1);
@@ -507,7 +477,7 @@ export function createCubeView(canvas, options = {}) {
         const cell = tile.userData.cell;
         const squash = 1 - press * 0.08;
         if (isCenter) {
-          const gem = cell * 1.06 * Math.max(0.001, pop);
+          const gem = cell * 1.18 * Math.max(0.001, pop);
           tile.scale.set(gem, gem, 1);
           tile.position.z = 0.95;
           tile.raycast = () => {};
@@ -590,7 +560,7 @@ export function createCubeView(canvas, options = {}) {
           const held = u.selected && !u.locked ? 0.96 : 1;
           if (u.medallion) {
             const flip = u.goalPop < 1 ? 1 + 0.22 * Math.sin(u.goalPop * Math.PI) : 1;
-            const gem = u.cell * 1.06 * Math.max(0.001, pop) * flip;
+            const gem = u.cell * 1.18 * Math.max(0.001, pop) * flip;
             tile.scale.set(gem, gem, 1);
             tile.rotation.y = u.goalPop < 1 ? Math.sin(u.goalPop * Math.PI) * 0.55 : 0;
             tile.position.z = 0.95;
@@ -621,28 +591,143 @@ export function createCubeView(canvas, options = {}) {
       firstFrame = null;
       ready();
     }
-    if (moving || anim) requestDraw();
+    if (moving || anim) {
+      fitCamera();
+      requestDraw();
+    }
+  }
+
+  const fitCorner = new Vector3();
+  function projectedCubeBox() {
+    root.updateMatrixWorld(true);
+    camera.updateMatrixWorld(true);
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    const ext = 0.88;
+    for (const x of [-ext, ext]) {
+      for (const y of [-ext, ext]) {
+        for (const z of [-ext, ext]) {
+          fitCorner.set(x, y, z);
+          root.localToWorld(fitCorner);
+          fitCorner.project(camera);
+          minX = Math.min(minX, fitCorner.x);
+          maxX = Math.max(maxX, fitCorner.x);
+          minY = Math.min(minY, fitCorner.y);
+          maxY = Math.max(maxY, fitCorner.y);
+        }
+      }
+    }
+    return { minX, maxX, minY, maxY };
+  }
+
+  function fitCamera() {
+    const stage = canvas.parentElement;
+    const rect = stage.getBoundingClientRect();
+    viewW = Math.max(1, Math.round(rect.width) || stage.clientWidth);
+    viewH = Math.max(1, Math.round(rect.height) || stage.clientHeight);
+    renderer.setSize(viewW, viewH, false);
+    camera.aspect = viewW / Math.max(1, viewH);
+    const limit = 1 - FIT_MARGIN * 2;
+    let lo = 1.1;
+    let hi = 18;
+    camera.position.set(0, 0, hi);
+    camera.lookAt(0, 0, 0);
+    camera.updateProjectionMatrix();
+    for (let i = 0; i < 18; i++) {
+      const mid = (lo + hi) / 2;
+      camera.position.set(0, 0, mid);
+      camera.lookAt(0, 0, 0);
+      camera.updateProjectionMatrix();
+      const box = projectedCubeBox();
+      const spanX = box.maxX - box.minX;
+      const spanY = box.maxY - box.minY;
+      const fits = spanX <= limit * 2 && spanY <= limit * 2;
+      if (fits) hi = mid;
+      else lo = mid;
+    }
+    camera.position.set(0, 0, hi);
+    camera.lookAt(0, 0, 0);
+    camera.updateProjectionMatrix();
+    const recenter = () => {
+      for (let i = 0; i < 6; i++) {
+        const box = projectedCubeBox();
+        const cx = (box.minX + box.maxX) / 2;
+        const cy = (box.minY + box.maxY) / 2;
+        if (Math.abs(cx) < 0.003 && Math.abs(cy) < 0.003) break;
+        const dist = camera.position.z;
+        const worldH = 2 * Math.tan((camera.fov * Math.PI / 180) / 2) * dist;
+        const worldW = worldH * camera.aspect;
+        camera.position.x += cx * worldW * 0.5;
+        camera.position.y += cy * worldH * 0.5;
+        camera.lookAt(camera.position.x, camera.position.y, 0);
+        camera.updateProjectionMatrix();
+      }
+    };
+    recenter();
+    for (let i = 0; i < 8; i++) {
+      const fitted = projectedCubeBox();
+      if (fitted.minX >= -limit && fitted.maxX <= limit && fitted.minY >= -limit && fitted.maxY <= limit) break;
+      camera.position.z *= 1.012;
+      camera.lookAt(camera.position.x, camera.position.y, 0);
+      camera.updateProjectionMatrix();
+      recenter();
+    }
   }
 
   function resize(nextCubePx) {
     cubePx = nextCubePx;
-    const stage = canvas.parentElement;
-    viewW = Math.max(1, stage.clientWidth);
-    viewH = Math.max(1, stage.clientHeight);
-    renderer.setSize(viewW, viewH, false);
-    camera.aspect = viewW / viewH;
-    const fov = camera.fov * Math.PI / 180;
-    const faceWorld = 1.78;
-    const projected = faceWorld * (Math.cos(REST_YAW) + Math.sin(Math.abs(REST_YAW)));
-    const targetFrac = 0.91;
-    const visibleWidth = projected / targetFrac;
-    const visibleHeight = visibleWidth / Math.max(0.2, camera.aspect);
-    const dist = visibleHeight / (2 * Math.tan(fov / 2));
-    const tall = Math.max(0, viewH / Math.max(viewW, 1) - 1.35);
-    camera.position.set(0.02, 0.08, dist);
-    camera.lookAt(0, -0.18 - tall * 0.42, 0);
-    camera.updateProjectionMatrix();
+    fitCamera();
     requestDraw();
+  }
+
+  if (typeof ResizeObserver !== 'undefined' && canvas.parentElement) {
+    stageObserver = new ResizeObserver(() => {
+      fitCamera();
+      requestDraw();
+    });
+    stageObserver.observe(canvas.parentElement);
+  }
+
+  function fitReport(displayed) {
+    fitCamera();
+    const stage = canvas.getBoundingClientRect();
+    const box = projectedCubeBox();
+    const left = stage.left + (box.minX * 0.5 + 0.5) * stage.width;
+    const right = stage.left + (box.maxX * 0.5 + 0.5) * stage.width;
+    const top = stage.top + (-box.maxY * 0.5 + 0.5) * stage.height;
+    const bottom = stage.top + (-box.minY * 0.5 + 0.5) * stage.height;
+    const fill = Math.max((right - left) / stage.width, (bottom - top) / stage.height);
+    const marginX = Math.min(left - stage.left, stage.right - right) / stage.width;
+    const marginY = Math.min(top - stage.top, stage.bottom - bottom) / stage.height;
+    const face = faces[displayed];
+    let tilesInside = true;
+    if (face) {
+      for (const tile of face.tiles) {
+        if (!tile.visible || tile.userData.center) continue;
+        const hit = project(displayed, tile.userData.index);
+        if (!hit) continue;
+        const halfW = hit.w / 2;
+        const halfH = hit.h / 2;
+        if (hit.x - halfW < -1 || hit.y - halfH < -1 || hit.x + halfW > innerWidth + 1 || hit.y + halfH > innerHeight + 1) tilesInside = false;
+        if (hit.x < stage.left - 1 || hit.x > stage.right + 1 || hit.y < stage.top - 1 || hit.y > stage.bottom + 1) tilesInside = false;
+      }
+    }
+    const inside = tilesInside
+      && left >= -1 && top >= -1 && right <= innerWidth + 1 && bottom <= innerHeight + 1
+      && left >= stage.left - 2 && right <= stage.right + 2 && top >= stage.top - 2 && bottom <= stage.bottom + 2;
+    return {
+      inside,
+      fill: +fill.toFixed(3),
+      marginX: +marginX.toFixed(3),
+      marginY: +marginY.toFixed(3),
+      left: Math.round(left),
+      right: Math.round(right),
+      top: Math.round(top),
+      bottom: Math.round(bottom),
+      stage: { w: Math.round(stage.width), h: Math.round(stage.height) },
+    };
   }
 
   function playIntro(done, onSpinEnd) {
@@ -758,15 +843,28 @@ export function createCubeView(canvas, options = {}) {
   function project(face, index) {
     const tile = faces[face]?.tiles[index];
     if (!tile || !tile.visible) return null;
-    const world = new Vector3();
-    tile.getWorldPosition(world);
-    world.project(camera);
     const rect = canvas.getBoundingClientRect();
-    const x = rect.left + (world.x * 0.5 + 0.5) * rect.width;
-    const y = rect.top + (-world.y * 0.5 + 0.5) * rect.height;
     const cell = tile.userData.cell || 0.2;
-    const px = Math.max(44, cell * cubePx * 0.92);
-    return { x, y, w: px, h: px, left: x - px / 2, top: y - px / 2 };
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const lx of [-0.5, 0.5]) {
+      for (const ly of [-0.5, 0.5]) {
+        const world = new Vector3(lx, ly, 0.18);
+        tile.localToWorld(world);
+        world.project(camera);
+        const sx = rect.left + (world.x * 0.5 + 0.5) * rect.width;
+        const sy = rect.top + (-world.y * 0.5 + 0.5) * rect.height;
+        minX = Math.min(minX, sx);
+        maxX = Math.max(maxX, sx);
+        minY = Math.min(minY, sy);
+        maxY = Math.max(maxY, sy);
+      }
+    }
+    const w = Math.max(1, maxX - minX);
+    const h = Math.max(1, maxY - minY);
+    return { x: (minX + maxX) / 2, y: (minY + maxY) / 2, w, h, left: minX, top: minY };
   }
 
   function pick(clientX, clientY, displayed) {
@@ -887,6 +985,7 @@ export function createCubeView(canvas, options = {}) {
       sync(game, displayed, coachPair, veiledSpecial);
     },
     resize,
+    fitReport,
     playIntro,
     rotateTo,
     setYaw(next) {
@@ -939,6 +1038,7 @@ export function createCubeView(canvas, options = {}) {
     },
     dispose() {
       disposed = true;
+      stageObserver?.disconnect();
       if (raf) cancelAnimationFrame(raf);
       renderer.dispose();
     }

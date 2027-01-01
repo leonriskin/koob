@@ -70,6 +70,11 @@ window.showInterstitialAd = showInterstitialAd;
 let mode = readMode();
 let cubePx = 280;
 function screenMaxSize() {
+  if (view && (game?.boardSize || 5) === 5) {
+    const snap = view.snapshot(displayed);
+    const tile = Math.min(snap?.tileW || 0, snap?.tileH || 0);
+    if (tile >= CONFIG.minTilePx) return tile * 5 / 7 >= CONFIG.minTilePx ? 7 : 5;
+  }
   return maxBoardSizeFor(cubePx);
 }
 function makeGame() {
@@ -283,10 +288,26 @@ function renderTimer() {
   }
 }
 
+function renderGoalBanner() {
+  const banner = $('goal-banner');
+  const op = OPERATIONS[displayed].sign;
+  const target = String(game.faces[displayed].target);
+  const previous = $('goal-banner-n').textContent;
+  $('goal-banner-n').textContent = target;
+  $('goal-banner-op').textContent = op;
+  banner.setAttribute('aria-label', 'Make ' + target + ' with ' + op);
+  if (previous && previous !== target && !reduced.matches) {
+    banner.classList.remove('goal-pop');
+    void banner.offsetWidth;
+    banner.classList.add('goal-pop');
+  }
+}
+
 function renderHUD() {
   $('score').textContent = formatScore(game.score);
   $('best').textContent = formatScore(game.best);
   renderTimer();
+  renderGoalBanner();
   document.body.classList.toggle('frozen', game.freezeLeft > 0);
   document.body.classList.toggle('time-low', !game.zen && !game.over && game.timeLeft <= CONFIG.warnAtSeconds);
   audio.setUrgency(game.timeLeft, game.zen);
@@ -336,9 +357,24 @@ function viewportHeight() {
 
 function fitLayout() {
   const stage = $('stage');
+  const play = document.querySelector('.play');
+  const landscape = window.innerWidth > window.innerHeight;
+  if (play && stage) {
+    const playW = play.clientWidth || window.innerWidth;
+    const playH = play.clientHeight || Math.round(viewportHeight() * 0.62);
+    if (landscape) {
+      stage.style.width = '';
+      stage.style.height = '';
+    } else {
+      const reserve = 72;
+      const stageSize = Math.max(160, Math.floor(Math.min(playW, Math.max(160, playH - reserve))));
+      stage.style.width = stageSize + 'px';
+      stage.style.height = stageSize + 'px';
+    }
+  }
   const width = stage.clientWidth || window.innerWidth;
   const height = stage.clientHeight || Math.round(viewportHeight() * 0.52);
-  const fitted = Math.max(160, Math.floor(Math.min(width * 0.995, height * 0.99, 560)));
+  const fitted = Math.max(160, Math.floor(Math.min(width, height) * 0.86));
   cubePx = fitted;
   document.documentElement.style.setProperty('--cube-size', cubePx + 'px');
   if (!view) {
@@ -356,6 +392,7 @@ function fitLayout() {
     }
   }
   view?.resize(cubePx);
+  if (game && game.correct === 0 && game.boardSize === 5) game.maxSize = screenMaxSize();
 }
 
 function render() {
@@ -710,6 +747,7 @@ function finishLoadIntro() {
     if (isNewPlayer()) startCoach();
     else ads.gameplayStart();
     startClock();
+    fitLayout();
     watchFrameRate();
     if (!reduced.matches && !reducedEffects) effect.celebrate('start');
   }, popMs);
@@ -766,7 +804,7 @@ function turn(move) {
     angle = to;
     cube.style.transform = 'rotateY(' + angle + 'deg)';
     perspective.style.transform = 'scale(1)';
-    shadow.style.transform = 'translateX(6%)';
+    if (shadow) shadow.style.transform = 'translateX(6%)';
     outgoing.classList.remove('is-outgoing');
     displayed = move.to;
     setBusy(false);
@@ -803,7 +841,7 @@ function turn(move) {
     syncAwayFaces(current);
     const pull = reduced.matches ? 1 : 1 - (1 - CONFIG.cameraPullScale) * Math.sin(t * Math.PI);
     perspective.style.transform = 'scale(' + pull + ')';
-    shadow.style.transform = 'translateX(' + (6 + Math.sin(t * Math.PI) * 8) + '%) scaleX(' + (1 + Math.sin(t * Math.PI) * 0.18) + ')';
+    if (shadow) shadow.style.transform = 'translateX(' + (6 + Math.sin(t * Math.PI) * 8) + '%) scaleX(' + (1 + Math.sin(t * Math.PI) * 0.18) + ')';
     if (t < 1) {
       requestAnimationFrame(frame);
       return;
@@ -868,6 +906,7 @@ function closeRules() {
 }
 
 async function reset() {
+  fitLayout();
   if (pendingAd) {
     pendingAd = false;
     await ads.maybeShowAfterLoss();
@@ -1170,8 +1209,19 @@ playLoadIntro();
 ads.init().then(() => {
   if (!coachPair && !intro.open && !game.over) ads.gameplayStart();
 });
-addEventListener('resize', () => { fitLayout(); render(); });
-window.visualViewport?.addEventListener('resize', () => { fitLayout(); render(); });
+let resizeTimer = 0;
+function scheduleLayout() {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    fitLayout();
+    render();
+  }, 40);
+}
+addEventListener('resize', scheduleLayout);
+addEventListener('orientationchange', scheduleLayout);
+window.visualViewport?.addEventListener('resize', scheduleLayout);
+document.fonts?.ready?.then(() => { fitLayout(); render(); });
+requestAnimationFrame(() => { fitLayout(); render(); });
 document.addEventListener('visibilitychange', () => {
   lastTick = performance.now();
   if (document.hidden) {
