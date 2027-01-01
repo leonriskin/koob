@@ -1,6 +1,6 @@
 # KOOB
 
-A calm arithmetic puzzle on a rotating cube. Version 0.6.2 fills the phone screen with a larger front face, bigger tile numbers, and a gold center medallion that shows the target and the operation. The first 15 addition targets stay at 16 or less, and subtraction starts the same way for its first 15 answers. Timed play starts at 2:00. Early numbers stay at 99 or less, multiplication and division targets stay at 50, and the board grows as a player gets stronger. The layout stays on one screen. The renderer draws only when the cube changes, so an idle phone stays cool.
+A calm arithmetic puzzle on a rotating cube. Version 0.6.3 keeps the whole cube on screen in portrait and landscape, with side margins of about 6–8%. The header and target banner sit at the top, the cube is centered in the remaining space, and the equation plus Hint sit directly under the cube. A filled gold medallion shows the operation and the number to make. The first 15 addition targets stay at 16 or less, and subtraction starts the same way for its first 15 answers. Timed play starts at 2:00. Early numbers stay at 99 or less, multiplication and division targets stay at 50, and the board grows as a player gets stronger. The layout stays on one screen. The renderer draws only when the cube changes, so an idle phone stays cool.
 
 ## Run locally
 
