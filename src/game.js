@@ -6,6 +6,7 @@ import {
   stageFromCorrect,
   stageRules,
   gentleTargetMax,
+  gentleSubtractMax,
   unlockedFaces,
   streakMultiplier,
   difficultyAt,
@@ -26,6 +27,7 @@ export {
   stageFromCorrect,
   stageRules,
   gentleTargetMax,
+  gentleSubtractMax,
   unlockedFaces,
   streakMultiplier,
   difficultyAt,
@@ -327,11 +329,16 @@ function remapTiles(face, nextSize, rng) {
 
 const OP_STAGE = { add: 1, subtract: 2, multiply: 3, divide: 5 };
 
-function rulesFor(op, stage, cap, correct = 0, adaptNotch = 0) {
+function rulesFor(op, stage, cap, correct = 0, adaptNotch = 0, subtractCorrect = 0) {
   const rules = { ...stageRules(Math.max(stage, OP_STAGE[op] || 1), cap) };
-  if (op === 'add' || op === 'subtract') {
+  if (op === 'add') {
     const gentle = gentleTargetMax(correct, adaptNotch);
     rules.targetMax = cap > CONFIG.earlyCap ? Math.min(cap, Math.max(gentle, cap - adaptNotch * CONFIG.targetRampStepDown)) : Math.min(rules.targetMax, gentle, CONFIG.earlyCap);
+  }
+  if (op === 'subtract') {
+    const gentle = gentleSubtractMax(subtractCorrect, adaptNotch);
+    rules.tileMax = Math.min(rules.tileMax, gentle, cap);
+    rules.targetMax = Math.min(rules.targetMax, gentle, Math.max(2, rules.tileMax - 1));
   }
   if (op === 'multiply' || op === 'divide') {
     rules.productMax = Math.min(CONFIG.mulDivTargetCap, rules.productMax);
@@ -388,6 +395,7 @@ export class KoobGame {
 
   reset() {
     this.correct = 0;
+    this.subtractCorrect = 0;
     this.mistakes = 0;
     this.mistakeRun = 0;
     this.adaptNotch = 0;
@@ -462,7 +470,7 @@ export class KoobGame {
     const grown = [];
     for (const face of this.faces) {
       const faceCap = capFor(face.op, cap);
-      const rules = rulesFor(face.op, this.stage, faceCap, this.correct, this.adaptNotch);
+      const rules = rulesFor(face.op, this.stage, faceCap, this.correct, this.adaptNotch, this.subtractCorrect);
       face.rules = rules;
       face.cap = faceCap;
       if (face.size !== size) grown.push(...remapTiles(face, size, this.rng).map(i => ({ face, i })));
@@ -473,7 +481,7 @@ export class KoobGame {
       for (const tile of face.tiles) {
         if (!tile) continue;
         if (face.op === 'multiply' && (tile.value < 2 || tile.value > rules.factorMax)) tile.value = randomValue(face, this.rng);
-        else if (tile.value > faceCap || tile.value < 1) tile.value = randomValue(face, this.rng);
+        else if (tile.value > faceCap || tile.value > rules.tileMax || tile.value < 1) tile.value = randomValue(face, this.rng);
       }
       ensureSolvable(face, this.correct, this.rng);
     }
@@ -655,6 +663,7 @@ export class KoobGame {
     const n = this.correct;
     const combo = this.playSeconds - this.lastCorrectAt <= CONFIG.comboWindowSeconds;
     this.correct += 1;
+    if (face.op === 'subtract') this.subtractCorrect += 1;
     this.streak += 1;
     this.longest = Math.max(this.longest, this.streak);
     this.multiplier = streakMultiplier(this.streak);

@@ -1,7 +1,7 @@
 // All tunable Koob numbers live here so a later simulation pass can retune
 // the run without hunting through gameplay or UI code.
 export const CONFIG = Object.freeze({
-  version: '0.6.1',
+  version: '0.6.2',
 
   startSeconds: 120,
   timeCap: 140,
@@ -72,6 +72,8 @@ export const CONFIG = Object.freeze({
   targetRampAfter: 15,
   targetRampEvery: 1,
   targetRampStepDown: 4,
+  subtractStartMax: 16,
+  subtractRampAfter: 15,
 
   bonusDelaySeconds: 45,
   bonusCooldownMoves: 7,
@@ -141,6 +143,14 @@ export function gentleTargetMax(correct, adaptNotch = 0) {
     ? CONFIG.stage1TargetMax
     : CONFIG.stage1TargetMax + Math.floor((n - CONFIG.targetRampAfter + 1) / CONFIG.targetRampEvery);
   return Math.max(CONFIG.stage1TargetMin, grown - Math.max(0, adaptNotch) * CONFIG.targetRampStepDown);
+}
+
+export function gentleSubtractMax(subtractCorrect, adaptNotch = 0) {
+  const n = Math.max(0, subtractCorrect);
+  const grown = n < CONFIG.subtractRampAfter
+    ? CONFIG.subtractStartMax
+    : CONFIG.subtractStartMax + Math.floor((n - CONFIG.subtractRampAfter + 1) / CONFIG.targetRampEvery);
+  return Math.max(2, grown - Math.max(0, adaptNotch) * CONFIG.targetRampStepDown);
 }
 
 export function stageRules(stage, cap = CONFIG.earlyCap) {

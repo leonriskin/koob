@@ -13,7 +13,8 @@ import {
   stageFromCorrect,
   valueCapAt,
   ringsFor,
-  gentleTargetMax
+  gentleTargetMax,
+  gentleSubtractMax
 } from '../src/game.js';
 import { maxBoardSizeFor, pairScore, dailySeed, mulberry32, utcDateKey } from '../src/config.js';
 
@@ -57,7 +58,7 @@ test('exact arithmetic and order matter', () => {
 });
 
 test('kid stages, caps, rings, and phone board limits live in config', () => {
-  assert.equal(CONFIG.version, '0.6.1');
+  assert.equal(CONFIG.version, '0.6.2');
   assert.equal(CONFIG.mulDivTargetEvery, 1);
   assert.equal(CONFIG.mulDivTargetCap, 50);
   assert.equal(CONFIG.earlyCap, 99);
@@ -143,6 +144,55 @@ test('addition targets stay at 16 for the first 15 correct answers, then rise by
     g.timeLeft = 90;
     const cap = gentleTargetMax(g.correct);
     if (g.face.op === 'add') assert.ok(g.face.target <= cap);
+    solve(g);
+  }
+});
+
+test('subtraction starts at 16 for the first 15 subtraction answers, then rises by 1', () => {
+  assert.equal(gentleSubtractMax(0), 16);
+  assert.equal(gentleSubtractMax(14), 16);
+  assert.equal(gentleSubtractMax(15), 17);
+  assert.equal(gentleSubtractMax(16), 18);
+  assert.equal(gentleSubtractMax(20), 22);
+  assert.equal(gentleSubtractMax(16, 1), 14);
+  const g = new KoobGame({ rng: rng(21), maxSize: 7 });
+  while (g.availableFaces < 2) {
+    g.over = false;
+    g.timeLeft = 90;
+    solve(g);
+  }
+  g.faceIndex = 1;
+  g.syncRules();
+  assert.equal(g.face.op, 'subtract');
+  assert.equal(g.subtractCorrect, 0);
+  const assertEasySubtract = () => {
+    const cap = gentleSubtractMax(g.subtractCorrect);
+    assert.ok(g.faces[1].target <= cap, 'subtract target ' + g.faces[1].target + ' > ' + cap);
+    assert.ok(g.faces[1].rules.tileMax <= cap);
+    assert.ok(g.faces[1].rules.targetMax <= cap);
+    for (const tile of g.faces[1].tiles) if (tile) assert.ok(tile.value <= cap, 'minuend ' + tile.value + ' > ' + cap);
+  };
+  assertEasySubtract();
+  while (g.subtractCorrect < 15) {
+    g.over = false;
+    g.timeLeft = 90;
+    if (g.face.op !== 'subtract') g.rotate();
+    assert.equal(g.face.op, 'subtract');
+    assertEasySubtract();
+    solve(g);
+  }
+  assert.equal(g.subtractCorrect, 15);
+  assert.equal(gentleSubtractMax(g.subtractCorrect), 17);
+  g.syncRules();
+  assert.ok(g.faces[1].rules.tileMax <= 17);
+  assert.ok(g.faces[1].rules.targetMax <= 17);
+  while (g.subtractCorrect < 20) {
+    g.over = false;
+    g.timeLeft = 90;
+    if (g.face.op !== 'subtract') g.rotate();
+    const cap = gentleSubtractMax(g.subtractCorrect);
+    assert.ok(g.faces[1].target <= cap);
+    for (const tile of g.faces[1].tiles) if (tile) assert.ok(tile.value <= cap);
     solve(g);
   }
 });

@@ -1,6 +1,6 @@
 # KOOB
 
-A calm arithmetic puzzle on a rotating cube. Version 0.6.1 draws a tilted Three.js cube, starts from a constant-size spin, and keeps kid rules: the first 15 targets stay at 16 or less, a first-board hand tutorial, and a one-time explanation for each new element. Timed play starts at 2:00. Early numbers stay at 99 or less, multiplication and division targets stay at 50, and the board grows as a player gets stronger. The layout is built for phones and stays on one screen. The renderer draws only when the cube changes, so an idle phone stays cool.
+A calm arithmetic puzzle on a rotating cube. Version 0.6.2 fills the phone screen with a larger front face, bigger tile numbers, and a gold center medallion that shows the target and the operation. The first 15 addition targets stay at 16 or less, and subtraction starts the same way for its first 15 answers. Timed play starts at 2:00. Early numbers stay at 99 or less, multiplication and division targets stay at 50, and the board grows as a player gets stronger. The layout stays on one screen. The renderer draws only when the cube changes, so an idle phone stays cool.
 
 ## Run locally
 
@@ -23,10 +23,10 @@ The root is also directly compatible with GitHub Pages (main branch, repository 
 
 ## How to play
 
-- The first stage is addition only, on a 5×5 face. The first 15 targets stay at 16 or less, then the cap rises by 1 after each correct answer. Subtraction joins at 15 correct answers, and the cube then alternates only between plus and minus.
+- The first stage is addition only, on a 5×5 face. The first 15 targets stay at 16 or less, then the cap rises by 1 after each correct answer. Subtraction joins at 15 correct answers. Its first 15 answers also keep tiles and targets at 16 or less, then that cap rises by 1. The cube then alternates only between plus and minus.
 - Multiplication unlocks after about 30 correct answers, and division much later. Time alone never unlocks them. Two mistakes in a row can lock multiplication and division again.
 - The board grows from 5×5 to 7×7. Phones never use a 9×9 face. If a 7×7 tile would be smaller than 44 px, the board stays 5×5. Early values stay at 99 or below; after a long run the cap can rise slowly toward 150.
-- Tap two tiles that make the center target. Subtraction and division use tap order. The first tile stays pressed with a bright ring; the second press draws a short arc between the pair.
+- Tap two tiles that make the center target. The gold medallion in the middle shows the operation and the number to make, and it pops when that number changes. Subtraction and division use tap order. The first tile stays pressed with a bright ring; the second press draws a short arc between the pair.
 - Timed mode uses one clock. Zen mode has no clock. Daily Cube uses one shared deal for the UTC date, with its own best score. Bigger pairs, combos, and special tiles score more. A solved pair bursts, then the slot becomes a dark empty socket with a small countdown. The tile rises again when it reopens. The game-over card can be shared.
 - Three short intro slides play automatically only for a new player, when this device has no saved score and no finished game. Skip starts immediately. After that, games start directly. The menu button at the top left holds New game, How to play, sound, music, vibration, and mode. Hint stays under the cube.
 

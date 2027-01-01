@@ -167,6 +167,7 @@ function createPanels() {
       if (i === game.center) {
         const t = document.createElement('div');
         t.className = 'target';
+        t.dataset.kind = 'medallion';
         t.dataset.index = i;
         t.style.setProperty('--tile-i', String(i));
         t.innerHTML = '<span class="op"></span><span class="goal"></span>';
@@ -225,9 +226,15 @@ function renderFaces() {
     for (const child of panel.children) {
       const i = Number(child.dataset.index);
       if (i === game.center) {
+        const previous = child.querySelector('.goal').textContent;
         child.querySelector('.op').textContent = OPERATIONS[f].sign;
         child.querySelector('.goal').textContent = data.target;
         child.setAttribute('aria-label', OPERATIONS[f].title + ' target ' + data.target);
+        if (previous && previous !== String(data.target) && !reduced.matches) {
+          child.classList.remove('goal-pop');
+          void child.offsetWidth;
+          child.classList.add('goal-pop');
+        }
         continue;
       }
       const tile = data.tiles[i];
@@ -331,7 +338,7 @@ function fitLayout() {
   const stage = $('stage');
   const width = stage.clientWidth || window.innerWidth;
   const height = stage.clientHeight || Math.round(viewportHeight() * 0.52);
-  const fitted = Math.max(160, Math.floor(Math.min(width * 0.96, height * 0.94, 440)));
+  const fitted = Math.max(160, Math.floor(Math.min(width * 0.995, height * 0.99, 560)));
   cubePx = fitted;
   document.documentElement.style.setProperty('--cube-size', cubePx + 'px');
   if (!view) {

@@ -4,6 +4,7 @@ import {
   CanvasTexture,
   BufferAttribute,
   Color,
+  CylinderGeometry,
   DirectionalLight,
   Group,
   HemisphereLight,
@@ -149,8 +150,8 @@ export function createCubeView(canvas, options = {}) {
   scene.environment = env;
   pmrem.dispose();
 
-  const REST_PITCH = -0.26;
-  const REST_YAW = 0.24;
+  const REST_PITCH = -0.11;
+  const REST_YAW = 0.10;
   const root = new Group();
   root.rotation.x = REST_PITCH;
   root.rotation.y = REST_YAW;
@@ -171,8 +172,11 @@ export function createCubeView(canvas, options = {}) {
   root.add(body);
 
   const tileGeo = new RoundedBoxGeometry(1, 1, 0.28, 2, 0.16);
+  const gemGeo = new CylinderGeometry(0.46, 0.46, 0.20, 28);
+  gemGeo.rotateX(Math.PI / 2);
   const labelGeo = new PlaneGeometry(1, 1);
   const ringGeo = new RingGeometry(0.50, 0.60, 28);
+  const goalRingGeo = new RingGeometry(0.48, 0.56, 36);
 
   const faces = [];
   for (let f = 0; f < 4; f++) {
@@ -252,13 +256,28 @@ export function createCubeView(canvas, options = {}) {
       ctx.fillStyle = ink;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      const big = String(text).length > 2 ? 92 : 118;
-      ctx.font = '700 ' + big + 'px "Avenir Next", "Segoe UI", sans-serif';
+      const big = String(text).length > 2 ? 124 : 158;
+      ctx.font = '800 ' + big + 'px "Avenir Next", "Segoe UI", sans-serif';
       ctx.fillText(String(text), size / 2, sub ? size * 0.46 : size * 0.52);
       if (sub) {
-        ctx.font = '700 54px "Avenir Next", "Segoe UI", sans-serif';
+        ctx.font = '800 54px "Avenir Next", "Segoe UI", sans-serif';
         ctx.fillText(sub, size / 2, size * 0.78);
       }
+    });
+  }
+
+  function goalTexture(face, target, op, ink) {
+    const keyName = 'goal|' + face + '|' + target + '|' + op + '|' + ink;
+    return textureFor(keyName, (ctx, size) => {
+      ctx.clearRect(0, 0, size, size);
+      ctx.fillStyle = ink;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = '800 58px "Avenir Next", "Segoe UI", sans-serif';
+      ctx.fillText(op, size / 2, size * 0.28);
+          const big = String(target).length > 2 ? 124 : 156;
+      ctx.font = '800 ' + big + 'px "Avenir Next", "Segoe UI", sans-serif';
+      ctx.fillText(String(target), size / 2, size * 0.62);
     });
   }
 
@@ -302,6 +321,66 @@ export function createCubeView(canvas, options = {}) {
       selected: false,
       locked: false,
       rise: 1,
+      medallion: false,
+      goalPop: 1,
+      goalStart: 0,
+      goalValue: '',
+      goalOp: '',
+      label,
+      ring
+    };
+    return mesh;
+  }
+
+  function makeMedallion(faceIndex) {
+    const mat = new MeshStandardMaterial({
+      color: new Color('#fff6d8'),
+      roughness: 0.18,
+      metalness: 0.22,
+      envMapIntensity: 0.85,
+      emissive: new Color(FACE_COLOR[faceIndex]),
+      emissiveIntensity: 0.18
+    });
+    const mesh = new Mesh(gemGeo, mat);
+    mesh.castShadow = renderer.shadowMap.enabled;
+    const label = new Mesh(labelGeo, new MeshStandardMaterial({
+      map: goalTexture(faceIndex, '', ['+', '−', '×', '÷'][faceIndex], INK[faceIndex]),
+      transparent: true,
+      roughness: 0.45,
+      metalness: 0,
+      depthWrite: false
+    }));
+    label.position.z = 0.12;
+    label.scale.setScalar(1.08);
+    label.raycast = () => {};
+    const ring = new Mesh(goalRingGeo, new MeshBasicMaterial({
+      color: FACE_COLOR[faceIndex],
+      transparent: true,
+      opacity: 0.95,
+      side: DoubleSide,
+      depthWrite: false
+    }));
+    ring.position.z = 0.13;
+    ring.raycast = () => {};
+    mesh.add(label, ring);
+    mesh.raycast = () => {};
+    mesh.userData = {
+      face: faceIndex,
+      index: 0,
+      press: 0,
+      pressTarget: 0,
+      pressVel: 0,
+      pop: 1,
+      popDelay: 0,
+      shake: 0,
+      selected: false,
+      locked: false,
+      rise: 1,
+      medallion: true,
+      goalPop: 1,
+      goalStart: 0,
+      goalValue: '',
+      goalOp: ['+', '−', '×', '÷'][faceIndex],
       label,
       ring
     };
@@ -314,12 +393,13 @@ export function createCubeView(canvas, options = {}) {
     for (const tile of face.tiles) face.group.remove(tile);
     face.tiles = [];
     face.size = size;
-    const span = 1.42;
-    const gap = size >= 7 ? 0.028 : 0.04;
+    const span = 1.56;
+    const gap = size >= 7 ? 0.016 : 0.024;
     const cell = (span - gap * (size - 1)) / size;
     const origin = -span / 2 + cell / 2;
+    const center = Math.floor((size * size) / 2);
     for (let i = 0; i < size * size; i++) {
-      const tile = makeTile(faceIndex);
+      const tile = i === center ? makeMedallion(faceIndex) : makeTile(faceIndex);
       const col = i % size;
       const row = Math.floor(i / size);
       tile.position.set(origin + col * (cell + gap), -(origin + row * (cell + gap)), 0.91);
@@ -364,7 +444,7 @@ export function createCubeView(canvas, options = {}) {
         let text = '';
         let sub = '';
         if (isCenter) {
-          color = '#fffdf8';
+          color = '#fff4cc';
           text = String(data.target);
           sub = ['+', '−', '×', '÷'][f];
         } else if (locked) {
@@ -380,17 +460,38 @@ export function createCubeView(canvas, options = {}) {
         }
         const wasLocked = tile.userData.locked;
         tile.material.color.set(color);
-        tile.material.roughness = locked ? 0.92 : selected ? 0.22 : 0.34;
-        tile.material.emissive.set(selected || hinted || coached ? FACE_COLOR[f] : '#000000');
+        tile.material.roughness = isCenter ? 0.18 : locked ? 0.92 : selected ? 0.22 : 0.34;
+        tile.material.emissive.set(isCenter || selected || hinted || coached ? FACE_COLOR[f] : '#000000');
         tile.userData.coached = coached;
         tile.userData.selected = selected && !locked;
-        tile.material.emissiveIntensity = coached ? 0.85 : selected ? 0.72 : hinted ? 0.32 : 0;
-        tile.userData.ring.material.opacity = selected && !locked ? 0.95 : 0;
+        tile.material.emissiveIntensity = isCenter ? 0.22 : coached ? 0.85 : selected ? 0.72 : hinted ? 0.32 : 0;
+        tile.userData.ring.material.opacity = isCenter ? 0.95 : selected && !locked ? 0.95 : 0;
         tile.userData.ring.material.color.set(FACE_COLOR[f]);
         tile.userData.text = locked ? '' : text;
         tile.userData.count = locked ? sub : '';
-        setLabel(tile, f, locked ? sub : text, ink, '');
-        tile.userData.label.scale.setScalar(selected && !locked ? 1.16 : locked ? 0.78 : 1);
+        if (isCenter) {
+          const op = ['+', '−', '×', '÷'][f];
+          const nextGoal = String(data.target);
+          if (tile.userData.goalValue && tile.userData.goalValue !== nextGoal && !reduced) {
+            tile.userData.goalPop = 0;
+            tile.userData.goalStart = performance.now();
+          }
+          tile.userData.goalValue = nextGoal;
+          tile.userData.goalOp = op;
+          const map = goalTexture(f, nextGoal, op, INK[f]);
+          if (tile.userData.label.material.map !== map) {
+            tile.userData.label.material.map = map;
+            tile.userData.label.material.needsUpdate = true;
+          }
+          tile.userData.label.scale.setScalar(1.08);
+          tile.material.emissive.set(FACE_COLOR[f]);
+          tile.material.emissiveIntensity = 0.22;
+          tile.userData.ring.material.opacity = 0.95;
+          tile.userData.ring.material.color.set(FACE_COLOR[f]);
+        } else {
+          setLabel(tile, f, locked ? sub : text, ink, '');
+          tile.userData.label.scale.setScalar(selected && !locked ? 1.16 : locked ? 0.78 : 1);
+        }
         if (wasLocked && !locked && !isCenter) {
           tile.userData.rise = 0.15;
           tile.userData.pop = 0.55;
@@ -405,10 +506,17 @@ export function createCubeView(canvas, options = {}) {
         const press = tile.userData.press;
         const cell = tile.userData.cell;
         const squash = 1 - press * 0.08;
-        tile.scale.set(cell * Math.max(0.001, pop) * squash * (selected && !locked ? 0.96 : 1), cell * Math.max(0.001, pop) * squash * (selected && !locked ? 0.96 : 1), locked ? 0.08 : 0.28);
-        tile.position.z = (locked ? 0.868 : 0.91) - press * 0.028;
+        if (isCenter) {
+          const gem = cell * 1.06 * Math.max(0.001, pop);
+          tile.scale.set(gem, gem, 1);
+          tile.position.z = 0.95;
+          tile.raycast = () => {};
+        } else {
+          tile.scale.set(cell * Math.max(0.001, pop) * squash * (selected && !locked ? 0.96 : 1), cell * Math.max(0.001, pop) * squash * (selected && !locked ? 0.96 : 1), locked ? 0.08 : 0.28);
+          tile.position.z = (locked ? 0.868 : 0.91) - press * 0.028;
+          tile.raycast = locked ? () => {} : Mesh.prototype.raycast;
+        }
         tile.userData.label.visible = shown && pop > 0.55;
-        tile.raycast = locked ? () => {} : Mesh.prototype.raycast;
       }
     }
     requestDraw();
@@ -468,6 +576,11 @@ export function createCubeView(canvas, options = {}) {
           tile.material.emissiveIntensity = 0.55 + 0.45 * (0.5 + 0.5 * Math.sin(now / 160));
           moving = true;
         }
+        if (u.medallion && u.goalPop < 1) {
+          const local = Math.min(1, (now - u.goalStart) / 320);
+          u.goalPop = local;
+          moving = local < 1;
+        }
         if (tile.visible) {
           const wobble = u.shake > 0 ? Math.sin(u.shake * 40) * 0.03 : 0;
           const pop = introHide || !tilesVisible ? 0 : u.pop;
@@ -475,15 +588,24 @@ export function createCubeView(canvas, options = {}) {
           const squash = 1 - u.press * 0.08;
           const rise = u.locked ? 1 : (u.rise || 1);
           const held = u.selected && !u.locked ? 0.96 : 1;
-          tile.scale.set(
-            u.cell * Math.max(0.001, pop) * squash * pulse * rise * held,
-            u.cell * Math.max(0.001, pop) * squash * pulse * rise * held,
-            u.locked ? 0.08 : 0.28
-          );
+          if (u.medallion) {
+            const flip = u.goalPop < 1 ? 1 + 0.22 * Math.sin(u.goalPop * Math.PI) : 1;
+            const gem = u.cell * 1.06 * Math.max(0.001, pop) * flip;
+            tile.scale.set(gem, gem, 1);
+            tile.rotation.y = u.goalPop < 1 ? Math.sin(u.goalPop * Math.PI) * 0.55 : 0;
+            tile.position.z = 0.95;
+            u.ring.visible = true;
+          } else {
+            tile.scale.set(
+              u.cell * Math.max(0.001, pop) * squash * pulse * rise * held,
+              u.cell * Math.max(0.001, pop) * squash * pulse * rise * held,
+              u.locked ? 0.08 : 0.28
+            );
+            tile.position.z = (u.locked ? 0.868 : 0.91) - u.press * 0.028;
+            u.ring.visible = Boolean(u.selected);
+          }
           tile.position.x = tile.userData.baseX + wobble;
-          tile.position.z = (u.locked ? 0.868 : 0.91) - u.press * 0.028;
           u.label.visible = !introHide && tilesVisible && u.pop > 0.55;
-          u.ring.visible = Boolean(u.selected);
         }
       }
     }
@@ -510,10 +632,15 @@ export function createCubeView(canvas, options = {}) {
     renderer.setSize(viewW, viewH, false);
     camera.aspect = viewW / viewH;
     const fov = camera.fov * Math.PI / 180;
-    const face = 1.92;
-    const dist = (face * viewH) / (cubePx * 2 * Math.tan(fov / 2));
-    camera.position.set(0.06, 0.40, dist + 1.08);
-    camera.lookAt(0, 0.02, 0);
+    const faceWorld = 1.78;
+    const projected = faceWorld * (Math.cos(REST_YAW) + Math.sin(Math.abs(REST_YAW)));
+    const targetFrac = 0.91;
+    const visibleWidth = projected / targetFrac;
+    const visibleHeight = visibleWidth / Math.max(0.2, camera.aspect);
+    const dist = visibleHeight / (2 * Math.tan(fov / 2));
+    const tall = Math.max(0, viewH / Math.max(viewW, 1) - 1.35);
+    camera.position.set(0.02, 0.08, dist);
+    camera.lookAt(0, -0.18 - tall * 0.42, 0);
     camera.updateProjectionMatrix();
     requestDraw();
   }
@@ -667,14 +794,33 @@ export function createCubeView(canvas, options = {}) {
     return best;
   }
 
+  function faceScreenWidth(displayed) {
+    const face = faces[displayed];
+    if (!face) return 0;
+    const rect = canvas.getBoundingClientRect();
+    const xs = [[-0.86, 0.86, 0.88], [0.86, 0.86, 0.88], [-0.86, -0.86, 0.88], [0.86, -0.86, 0.88]].map(([x, y, z]) => {
+      const world = new Vector3(x, y, z);
+      face.group.localToWorld(world);
+      world.project(camera);
+      return rect.left + (world.x * 0.5 + 0.5) * rect.width;
+    });
+    return Math.max(...xs) - Math.min(...xs);
+  }
+
   function snapshot(displayed) {
     const face = faces[displayed];
     const tile = face?.tiles.find(t => t.visible && !t.userData.center && !t.userData.locked && t.userData.label.visible);
     const goal = face?.tiles.find(t => t.userData.center);
     const box = tile ? project(displayed, tile.userData.index) : null;
+    const viewWidth = canvas.getBoundingClientRect().width || viewW;
+    const faceWidth = faceScreenWidth(displayed);
     return {
       tileText: tile ? tile.userData.label.material.map?.image && readLabel(tile) : '',
       goal: goal ? readLabel(goal) : '',
+      goalKind: goal?.userData.medallion ? 'medallion' : '',
+      goalOp: goal?.userData.goalOp || '',
+      faceWidthRatio: viewWidth ? faceWidth / viewWidth : 0,
+      numberPx: box ? Math.round(box.w * 0.52) : 0,
       tileVisible: Boolean(box && box.w >= 24),
       tileW: box ? Math.round(box.w) : 0,
       tileH: box ? Math.round(box.h) : 0,

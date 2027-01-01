@@ -63,7 +63,11 @@ async function pageState(page) {
       selected: webgl ? (snap?.selected || 0) : document.querySelectorAll('.face.is-active .tile.selected').length,
       locked: webgl ? (snap?.locked || 0) : document.querySelectorAll('.face.is-active .tile.locked').length,
       coached: webgl ? (snap?.coached || 0) : document.querySelectorAll('.face.is-active .tile.coached').length,
-      music: Boolean(document.querySelector('#music-toggle'))
+      music: Boolean(document.querySelector('#music-toggle')),
+      faceWidthRatio: webgl ? (snap?.faceWidthRatio || 0) : 0,
+      goalKind: webgl ? (snap?.goalKind || '') : (document.querySelector('.face.is-active .target')?.dataset.kind || ''),
+      goalOp: webgl ? (snap?.goalOp || '') : (document.querySelector('.face.is-active .target .op')?.textContent || ''),
+      numberPx: webgl ? (snap?.numberPx || 0) : Number.parseFloat(getComputedStyle(tile?.querySelector('.num') || document.body).fontSize) || 0
     };
   });
 }
@@ -130,7 +134,10 @@ for (const [engineName, engine] of [['webkit', webkit], ['chromium', chromium]])
     else if (state.scroll) fail(results, label, 'page scrolls');
     else if (!state.tileVisible || !state.tileText || !state.goal) fail(results, label, 'tiles or target missing');
     else if (!state.controlsVisible) fail(results, label, 'controls off screen');
-    else if (state.size === '7' && Math.min(state.tileW, state.tileH) < 44) fail(results, label, '7x7 tiles under 44px');
+    else if (Math.min(state.tileW, state.tileH) < 44) fail(results, label, 'tiles under 44px');
+    else if (state.faceWidthRatio < 0.9) fail(results, label, 'front face uses ' + state.faceWidthRatio + ' of width');
+    else if (state.goalKind !== 'medallion' || !state.goalOp) fail(results, label, 'target medallion missing');
+    else if (state.numberPx < 22) fail(results, label, 'tile numbers too small');
     else if (selected < 1) fail(results, label, 'tile tap did not select');
     else if (!state.music) fail(results, label, 'music toggle missing');
     else pass(results, label);

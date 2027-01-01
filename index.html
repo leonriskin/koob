@@ -5,16 +5,16 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
   <meta name="theme-color" content="#f4efe6">
   <meta name="description" content="Koob — a calm arithmetic puzzle on a rotating cube. Add, subtract, multiply, and divide to beat your best.">
-  <title>KOOB v0.6.1</title>
-  <link rel="stylesheet" href="./src/style.css?v=0.6.1">
+  <title>KOOB v0.6.2</title>
+  <link rel="stylesheet" href="./src/style.css?v=0.6.2">
   <script>
     (function () {
       var vv = window.visualViewport;
       var w = Math.round((vv && vv.width) || window.innerWidth || 390);
       var h = Math.round((vv && vv.height) || window.innerHeight || 844);
-      var stageW = Math.max(160, w - 16);
-      var stageH = Math.max(160, h - 168);
-      var cube = Math.max(160, Math.floor(Math.min(stageW * 0.96, stageH * 0.94, 440)));
+      var stageW = Math.max(160, w - 8);
+      var stageH = Math.max(160, h - 128);
+      var cube = Math.max(160, Math.floor(Math.min(stageW * 0.995, stageH * 0.99, 560)));
       document.documentElement.style.setProperty('--cube-size', cube + 'px');
       document.documentElement.classList.add('cube-sized');
     })();
@@ -171,6 +171,6 @@
   </dialog>
   <div id="combo-pop" class="combo-pop" hidden></div>
 
-  <script type="module" src="./src/koob.js?v=0.6.1"></script>
+  <script type="module" src="./src/koob.js?v=0.6.2"></script>
 </body>
 </html>
